@@ -1,0 +1,3133 @@
+"use strict";
+/* Card Maker. Moteur de rendu et interface, un seul fichier pour BRAT. */
+const Core = (() => {
+/*
+ * Card Maker, moteur de rendu autonome (portage du moteur X01).
+ *
+ * Note .md vers manifeste de sens, arbre de boîtes sémantique en
+ * millimètres (avec pixels à 300 dpi), puis SVG. La face est pure :
+ * aucun statut, aucun compteur, aucun bouton, aucun libellé
+ * d'interface ne doit y apparaître. L'approbation et l'édition
+ * vivent hors face, dans le plugin.
+ *
+ * Aucune dépendance, aucun accès fichier, aucun texte de carte codé
+ * en dur : tout le contenu vient de la note passée en entrée.
+ *
+ * Mesure du texte sans canvas : table de largeurs par caractère
+ * (unités par cadratin, mesurées sur les polices de référence du
+ * générateur d'impression, styles r, m, sb, b, db, i et dvb).
+ * Le crénage entre paires de caractères est approché par un facteur
+ * global de 0,998, calé sur la comparaison aux lignes de référence.
+ * Conséquence connue : une ligne limite peut basculer d'un mot
+ * par rapport au générateur d'impression. Les lignes retenues sont
+ * stockées dans tree.lines et tout débordement part en warning,
+ * jamais en troncature silencieuse.
+ */
+
+var PX_MM = 300.0 / 25.4;
+function mm(v) { return Number(v) * PX_MM; }
+function pxToMm(v) { return Math.round((Number(v) / PX_MM) * 10000) / 10000; }
+function mmBox(x, y, w, h) {
+  return [r4(x), r4(y), r4(w), r4(h)];
+}
+function r4(v) { return Math.round(Number(v) * 10000) / 10000; }
+function pxBox(x, y, w, h) {
+  return mmBox(pxToMm(x), pxToMm(y), pxToMm(w), pxToMm(h));
+}
+
+/* Dimensions oracle à 300 dpi, arrondies au pixel. */
+var W_COMP = Math.round(63.0 * PX_MM), H_COMP = Math.round(88.0 * PX_MM);
+var W_EMP = Math.round(88.0 * PX_MM), H_EMP = Math.round(44.0 * PX_MM);
+var W_TYPE = Math.round(88.0 * PX_MM), H_TYPE = Math.round(63.0 * PX_MM);
+
+var CREAM = "#f7ebcf", WHITE = "#ffffff", INK = "#2b2118", BODY = "#1f1812";
+var MUTED = "#6b5f4f", FLAVOR = "#4f3525", BROWN = "#5d4634", RED = "#7f0000";
+var GREEN_D = "#2e9e4f", RULE = "#d9d2bd";
+var GREEN_SEGMENT = "#437a2f";
+var POSTIT_PINK = "#f4b8c1", POSTIT_FOLD = "#e58aa0", JIRA_GREY = "#f4f5f7";
+
+var CHANTIERS = ["Projets", "Offre", "Demande", "RH", "IT", "Finances"];
+var CHANTIER_COLORS = {
+  "RH": "#FB9A99", "IT": "#CAB2D6", "Offre": "#A6CEE3",
+  "Projets": "#FDBF6F", "Finances": "#FFFF99", "Demande": "#B2DF8A",
+  "Neutre": "#FFFFFF"
+};
+var FORMES = ["evenement", "projet", "departement", "employe", "type"];
+var CARAC_NAMES = ["Social", "Environnemental", "Gouvernance",
+  "Légal", "Criminel", "Performance"];
+var CARAC_COLORS = {
+  "Social": "#c96f4a", "Environnemental": "#4a7c59",
+  "Gouvernance": "#3d5a80", "Légal": "#7b5ea7",
+  "Criminel": "#8d0801", "Performance": "#b58900"
+};
+var TAILLES_MM = {
+  evenement: [63.0, 88.0], projet: [63.0, 88.0],
+  departement: [63.0, 88.0], employe: [88.0, 44.0], type: [88.0, 63.0]
+};
+
+/* ------------------------------------------------------------------ */
+/* Mesure du texte : largeurs par caractère, unités par cadratin.     */
+/* ------------------------------------------------------------------ */
+var WIDTH_CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~àâäéèêëîïôöùûüçÿæœÀÂÄÉÈÊËÎÏÔÖÙÛÜÇÆŒ«»’‘“”\u2013≥−·•€°§‰† ";
+var WIDTHS = {"r": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 561, 615, 480, 615, 564, 344, 615, 618, 258, 258, 534, 258, 935, 618, 605, 615, 615, 413, 479, 361, 618, 508, 786, 529, 510, 470, 639, 650, 632, 730, 556, 519, 728, 741, 339, 273, 619, 524, 907, 760, 781, 605, 781, 622, 549, 556, 731, 600, 930, 586, 566, 572, 269, 408, 646, 572, 831, 732, 225, 300, 300, 551, 572, 268, 322, 268, 372, 268, 268, 572, 572, 572, 434, 899, 329, 372, 329, 572, 444, 281, 380, 551, 380, 572, 561, 561, 561, 564, 564, 564, 564, 258, 258, 605, 605, 618, 618, 618, 480, 510, 864, 946, 639, 639, 639, 556, 556, 556, 556, 339, 339, 781, 781, 731, 731, 731, 632, 881, 928, 509, 509, 175, 175, 359, 359, 500, 600, 600, 268, 376, 572, 428, 513, 1177, 512, 260], "sb": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 588, 626, 501, 626, 581, 371, 626, 642, 287, 287, 588, 287, 964, 642, 614, 626, 626, 439, 490, 406, 642, 546, 830, 560, 547, 481, 671, 664, 635, 736, 558, 538, 726, 756, 370, 309, 647, 550, 929, 793, 790, 619, 790, 646, 550, 570, 747, 631, 953, 636, 602, 576, 280, 448, 646, 572, 875, 743, 251, 324, 324, 547, 572, 279, 322, 279, 398, 279, 279, 572, 572, 572, 461, 898, 330, 398, 330, 572, 423, 331, 389, 551, 389, 572, 588, 588, 588, 581, 581, 581, 581, 287, 287, 614, 614, 642, 642, 642, 501, 547, 897, 966, 671, 671, 671, 558, 558, 558, 558, 370, 370, 790, 790, 747, 747, 747, 635, 925, 956, 575, 575, 201, 201, 413, 413, 500, 600, 600, 279, 376, 572, 428, 496, 1242, 514, 260], "b": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 604, 633, 514, 633, 591, 387, 633, 657, 305, 305, 620, 305, 982, 657, 619, 633, 633, 454, 497, 434, 657, 569, 856, 578, 569, 488, 690, 672, 637, 740, 560, 549, 724, 765, 389, 331, 664, 565, 943, 813, 796, 628, 796, 660, 551, 579, 756, 650, 967, 667, 624, 579, 286, 472, 646, 572, 901, 750, 266, 339, 339, 545, 572, 285, 322, 285, 413, 285, 285, 572, 572, 572, 477, 897, 331, 413, 331, 572, 411, 362, 394, 551, 394, 572, 604, 604, 604, 591, 591, 591, 591, 305, 305, 619, 619, 657, 657, 657, 514, 569, 917, 978, 690, 690, 690, 560, 560, 560, 560, 389, 389, 796, 796, 756, 756, 756, 637, 952, 973, 615, 615, 217, 217, 445, 445, 500, 600, 600, 285, 376, 572, 428, 486, 1281, 516, 260], "db": [544, 544, 544, 544, 544, 544, 544, 544, 544, 544, 577, 600, 495, 600, 568, 376, 600, 624, 296, 296, 601, 296, 931, 624, 590, 600, 600, 434, 477, 420, 624, 555, 829, 568, 554, 468, 665, 633, 604, 693, 521, 512, 688, 721, 389, 321, 635, 539, 899, 775, 749, 593, 748, 628, 529, 550, 711, 632, 943, 653, 605, 559, 272, 467, 615, 544, 869, 728, 262, 328, 328, 508, 536, 270, 301, 270, 402, 270, 270, 535, 535, 535, 461, 843, 309, 402, 309, 516, 428, 371, 389, 498, 389, 536, 577, 577, 577, 568, 568, 568, 568, 296, 296, 590, 590, 624, 624, 624, 495, 554, 871, 920, 665, 665, 665, 521, 521, 521, 521, 389, 389, 749, 749, 711, 711, 711, 604, 892, 907, 609, 609, 219, 219, 443, 443, 471, 555, 555, 285, 362, 545, 400, 463, 1234, 484, 244], "i": [551, 551, 551, 551, 551, 551, 551, 551, 551, 551, 568, 579, 453, 579, 499, 318, 579, 579, 258, 258, 495, 258, 875, 579, 563, 579, 579, 398, 432, 332, 579, 467, 723, 483, 467, 445, 562, 600, 587, 667, 514, 477, 678, 680, 324, 273, 562, 478, 841, 707, 721, 567, 721, 573, 505, 501, 677, 552, 856, 527, 509, 531, 261, 392, 646, 551, 799, 673, 220, 290, 290, 551, 572, 256, 313, 256, 356, 256, 256, 572, 572, 572, 430, 848, 290, 356, 290, 572, 395, 278, 350, 551, 350, 572, 568, 568, 568, 499, 499, 499, 499, 258, 258, 563, 563, 579, 579, 579, 453, 467, 820, 866, 562, 562, 562, 514, 514, 514, 514, 324, 324, 721, 721, 677, 677, 677, 587, 824, 859, 477, 477, 174, 174, 358, 358, 480, 600, 600, 256, 376, 551, 428, 486, 1126, 470, 260], "m": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 574, 620, 490, 620, 572, 357, 620, 630, 272, 272, 559, 272, 949, 630, 609, 620, 620, 425, 484, 383, 630, 526, 807, 543, 527, 475, 654, 656, 633, 733, 557, 528, 727, 748, 354, 290, 632, 536, 918, 776, 785, 612, 785, 633, 550, 563, 738, 615, 941, 610, 583, 574, 274, 427, 646, 572, 852, 737, 237, 312, 312, 549, 572, 273, 322, 273, 384, 273, 273, 572, 572, 572, 447, 898, 330, 384, 330, 572, 434, 305, 384, 551, 384, 572, 574, 574, 574, 572, 572, 572, 572, 272, 272, 609, 609, 630, 630, 630, 490, 527, 880, 955, 654, 654, 654, 557, 557, 557, 557, 354, 354, 785, 785, 738, 738, 738, 633, 902, 941, 540, 540, 187, 187, 384, 384, 500, 600, 600, 273, 376, 572, 428, 505, 1208, 513, 260], "dvb": [696, 696, 696, 696, 696, 696, 696, 696, 696, 696, 675, 716, 593, 716, 678, 435, 716, 712, 343, 343, 665, 343, 1042, 712, 687, 716, 716, 493, 595, 478, 712, 652, 924, 645, 652, 582, 774, 762, 734, 830, 683, 683, 821, 837, 372, 372, 775, 637, 995, 837, 850, 733, 850, 770, 720, 682, 812, 774, 1103, 771, 724, 725, 456, 521, 838, 696, 1002, 872, 306, 457, 457, 523, 838, 380, 415, 380, 365, 400, 400, 838, 838, 838, 580, 1000, 457, 365, 457, 838, 500, 500, 712, 365, 712, 838, 675, 675, 675, 678, 678, 678, 678, 343, 343, 687, 687, 712, 712, 712, 593, 652, 1048, 1094, 774, 774, 774, 683, 683, 683, 683, 372, 372, 850, 850, 812, 812, 812, 734, 1085, 1167, 646, 646, 380, 380, 657, 657, 500, 838, 838, 380, 639, 696, 500, 500, 1440, 500, 348]};
+var WIDTH_INDEX = {};
+for (var wi = 0; wi < WIDTH_CHARS.length; wi++) {
+  WIDTH_INDEX[WIDTH_CHARS[wi]] = wi;
+}
+function textWidth(text, style, size) {
+  var table = WIDTHS[style] || WIDTHS.r;
+  var fallback = table[WIDTH_INDEX["n"]] || 560;
+  var sum = 0;
+  var s = String(text == null ? "" : text);
+  for (var i = 0; i < s.length; i++) {
+    var idx = WIDTH_INDEX[s[i]];
+    sum += idx === undefined ? fallback : table[idx];
+  }
+  return (sum / 1000) * size * 0.998;
+}
+
+/* ------------------------------------------------------------------ */
+/* Frontmatter YAML, sous-ensemble du schéma des notes de cartes :    */
+/* scalaires, booléens, nombres, null, chaînes quotées, listes        */
+/* inline, listes bloc, objets imbriqués, listes d'objets.            */
+/* ------------------------------------------------------------------ */
+function splitInline(s) {
+  var out = [], cur = "", quote = null, depth = 0;
+  for (var i = 0; i < s.length; i++) {
+    var c = s[i];
+    if (quote) {
+      cur += c;
+      if (c === quote && s[i - 1] !== "\\") quote = null;
+    } else if (c === '"' || c === "'") { quote = c; cur += c; }
+    else if (c === "[" || c === "{") { depth++; cur += c; }
+    else if (c === "]" || c === "}") { depth--; cur += c; }
+    else if (c === "," && depth === 0) { out.push(cur); cur = ""; }
+    else cur += c;
+  }
+  if (cur.trim() !== "" || out.length) out.push(cur);
+  return out;
+}
+
+function parseScalar(raw) {
+  var s = String(raw).trim();
+  if (s === "") return null;
+  if (s[0] === "[" && s[s.length - 1] === "]") {
+    var inner = s.slice(1, -1).trim();
+    if (!inner) return [];
+    return splitInline(inner).map(parseScalar);
+  }
+  if (s[0] === "{" && s[s.length - 1] === "}") {
+    var obj = {}, parts = splitInline(s.slice(1, -1).trim());
+    parts.forEach(function (p) {
+      var m = p.match(/^\s*([^:]+?)\s*:\s*([\s\S]*)$/);
+      if (m) obj[unquoteKey(m[1])] = parseScalar(m[2]);
+    });
+    return obj;
+  }
+  if (s[0] === '"' && s[s.length - 1] === '"' && s.length >= 2) {
+    try { return JSON.parse(s); } catch (e) { return s.slice(1, -1); }
+  }
+  if (s[0] === "'" && s[s.length - 1] === "'" && s.length >= 2) {
+    return s.slice(1, -1).replace(/''/g, "'");
+  }
+  if (s === "true" || s === "True") return true;
+  if (s === "false" || s === "False") return false;
+  if (s === "null" || s === "Null" || s === "~") return null;
+  if (/^-?\d+$/.test(s)) return parseInt(s, 10);
+  if (/^-?\d+\.\d+$/.test(s)) return parseFloat(s);
+  return s;
+}
+function unquoteKey(k) {
+  var s = String(k).trim();
+  if ((s[0] === '"' || s[0] === "'") && s[s.length - 1] === s[0]) {
+    return String(parseScalar(s));
+  }
+  return s;
+}
+
+function nextBlockIndent(lines, i, parentIndent) {
+  /* Une liste bloc peut vivre au même niveau que sa clé parente. */
+  var j = i;
+  while (j < lines.length && lines[j].trim() === "") j++;
+  if (j < lines.length && /^\s*-($|\s)/.test(lines[j])) {
+    return parentIndent;
+  }
+  return parentIndent + 1;
+}
+
+function parseYamlBlock(lines, start, indent) {
+  var i = start;
+  function skipBlank() {
+    while (i < lines.length &&
+           (lines[i].trim() === "" || lines[i].trim()[0] === "#")) i++;
+  }
+  skipBlank();
+  if (i >= lines.length) return [null, i];
+  var firstIndent = lines[i].match(/^ */)[0].length;
+  if (firstIndent < indent) return [null, i];
+  var isList = /^\s*-\s/.test(lines[i]) || /^\s*-\s*$/.test(lines[i]);
+  if (isList) {
+    var list = [];
+    while (i < lines.length) {
+      skipBlank();
+      if (i >= lines.length) break;
+      var ind = lines[i].match(/^ */)[0].length;
+      if (ind !== firstIndent || !/^\s*-(\s|$)/.test(lines[i])) break;
+      var rest = lines[i].slice(ind + 1).replace(/^ /, "");
+      var restIndent = ind + 2;
+      var kv = rest.match(/^([^:\s][^:]*?):(\s+([\s\S]*))?$/);
+      if (kv && rest[0] !== '"' && rest[0] !== "'" && rest[0] !== "[") {
+        /* Élément objet : première clé sur la ligne du tiret. */
+        var obj = {};
+        var firstVal = kv[3] === undefined ? "" : kv[3];
+        i++;
+        if (firstVal.trim() === "") {
+          var sub = parseYamlBlock(lines, i, nextBlockIndent(lines, i, restIndent));
+          obj[unquoteKey(kv[1])] = sub[0]; i = sub[1];
+        } else {
+          obj[unquoteKey(kv[1])] = parseScalar(firstVal);
+        }
+        while (i < lines.length) {
+          skipBlank();
+          if (i >= lines.length) break;
+          var ind2 = lines[i].match(/^ */)[0].length;
+          if (ind2 < restIndent) break;
+          var m2 = lines[i].slice(ind2).match(/^([^:]+?):(\s+([\s\S]*))?$/);
+          if (!m2) break;
+          i++;
+          var v2 = m2[3] === undefined ? "" : m2[3];
+          if (v2.trim() === "") {
+            var sub2 = parseYamlBlock(lines, i, nextBlockIndent(lines, i, ind2));
+            obj[unquoteKey(m2[1])] = sub2[0]; i = sub2[1];
+          } else {
+            obj[unquoteKey(m2[1])] = parseScalar(v2);
+          }
+        }
+        list.push(obj);
+      } else if (rest.trim() === "") {
+        i++;
+        var sub3 = parseYamlBlock(lines, i, ind + 1);
+        list.push(sub3[0]); i = sub3[1];
+      } else {
+        list.push(parseScalar(rest));
+        i++;
+      }
+    }
+    return [list, i];
+  }
+  var map = {};
+  while (i < lines.length) {
+    skipBlank();
+    if (i >= lines.length) break;
+    var ind3 = lines[i].match(/^ */)[0].length;
+    if (ind3 !== firstIndent) break;
+    var m = lines[i].slice(ind3).match(/^([^:]+?):(\s+([\s\S]*))?$/);
+    if (!m) break;
+    i++;
+    var val = m[3] === undefined ? "" : m[3];
+    if (val.trim() === "") {
+      var sub4 = parseYamlBlock(lines, i, nextBlockIndent(lines, i, ind3));
+      map[unquoteKey(m[1])] = sub4[0] === null ? null : sub4[0];
+      i = sub4[1];
+    } else {
+      map[unquoteKey(m[1])] = parseScalar(val);
+    }
+  }
+  return [map, i];
+}
+
+function parseNote(text) {
+  var src = String(text == null ? "" : text).replace(/\r\n/g, "\n");
+  if (src.indexOf("---\n") !== 0) {
+    throw new Error("frontmatter absent");
+  }
+  var end = src.indexOf("\n---\n", 4);
+  var fmText, body;
+  if (end === -1) {
+    if (src.slice(-4) === "\n---") {
+      fmText = src.slice(4, -4); body = "";
+    } else {
+      throw new Error("frontmatter non fermé");
+    }
+  } else {
+    fmText = src.slice(4, end);
+    body = src.slice(end + 5);
+  }
+  var parsed = parseYamlBlock(fmText.split("\n"), 0, 0);
+  var card = parsed[0] && typeof parsed[0] === "object" ? parsed[0] : {};
+  var sections = {}, current = null, buf = [];
+  body.split("\n").forEach(function (line) {
+    var m = line.match(/^##\s+(.+?)\s*$/);
+    if (m) {
+      if (current !== null) sections[current] = buf.join("\n").trim();
+      current = m[1]; buf = [];
+    } else if (current !== null) {
+      buf.push(line);
+    }
+  });
+  if (current !== null) sections[current] = buf.join("\n").trim();
+  card._texte = sections["Texte de la carte"] || "";
+  card._saveur = sections["Saveur"] || "";
+  card._sections = sections;
+  card.texte = card._texte;
+  card.saveur = card._saveur;
+  card.sections = sections;
+  return card;
+}
+
+/* ------------------------------------------------------------------ */
+/* Déblocage, questions ouvertes, manifeste de sens.                  */
+/* ------------------------------------------------------------------ */
+function parseDeblocage(value) {
+  var branches = [];
+  String(value == null ? "" : value).split(" ou ").forEach(function (part) {
+    part = part.trim();
+    if (!part) return;
+    var m = part.match(/^(.*\S)\s+(\d+)$/);
+    if (m) branches.push([m[1].trim(), parseInt(m[2], 10)]);
+  });
+  return branches;
+}
+
+function openQuestions(card) {
+  var raw = (card._sections || {})["Questions ouvertes"] || "";
+  var out = [];
+  raw.split(/^###\s+/m).slice(1).forEach(function (block) {
+    var title = block.split("\n")[0].trim();
+    if (/Statut\s*:\s*ouverte/.test(block)) out.push(title);
+  });
+  return out;
+}
+
+function buildManifest(card) {
+  var branches = parseDeblocage(card.deblocage);
+  var stats = card.stats_depart || {};
+  var presentes = {};
+  CARAC_NAMES.forEach(function (k) {
+    if (Object.prototype.hasOwnProperty.call(stats, k)) {
+      presentes[k] = stats[k];
+    }
+  });
+  var face = {
+    id: card.id == null ? null : card.id,
+    forme: card.forme == null ? null : card.forme,
+    nom: card.nom == null ? null : card.nom,
+    valeur: card.points_action == null ? null : card.points_action,
+    cout: card.cout == null ? null : card.cout,
+    choix_chantier: (card.choix_chantier || []).slice(),
+    departement_type: card.departement_type == null
+      ? null : card.departement_type,
+    projet_chemin: (card.projet_chemin || []).slice(),
+    interets: (card.interets || []).slice(),
+    traits: (card.traits || []).slice(),
+    passif: card.passif == null ? null : card.passif,
+    ovales: card.ovales == null ? null : card.ovales,
+    tag: card.tag == null ? null : card.tag,
+    persistant: !!card.persistant,
+    obligatoire: !!card.obligatoire,
+    badge_creux: !!card.badge_creux,
+    deblocage: String(card.deblocage == null ? "" : card.deblocage),
+    branches_deblocage: branches.map(function (b) { return [b[0], b[1]]; }),
+    deblocage_dans_boite: !!card.deblocage_dans_boite,
+    niveaux_ouverts: card.niveaux_ouverts || [],
+    maturation: !!card.maturation,
+    texte: card._texte || "",
+    saveur: card._saveur || "",
+    stats_presentes: presentes,
+    stats_absentes: card.forme === "type"
+      ? CARAC_NAMES.filter(function (k) {
+          return !Object.prototype.hasOwnProperty.call(stats, k);
+        })
+      : [],
+    porte: card.porte == null ? null : card.porte,
+    piste: card.piste == null ? null : card.piste,
+    nombre_base: card.nombre_base == null ? null : card.nombre_base,
+    condition_non_affichee: card.condition_non_affichee == null
+      ? null : card.condition_non_affichee,
+    exception_nommee: card.exception_nommee == null
+      ? null : card.exception_nommee
+  };
+  return {
+    face: face,
+    hors_face: {
+      statut: card.statut == null ? null : card.statut,
+      questions_ouvertes: openQuestions(card),
+      decisions: (card._sections || {})["Décisions"] || ""
+    },
+    regles_face: {
+      aucun_statut: true,
+      aucun_compteur_questions: true,
+      aucun_bouton: true,
+      aucun_mot_obligatoire: true,
+      aucun_libelle_interface: true
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Texte riche : jetons [logo X], [icône éclair], [picto employé],    */
+/* [barre horizontale], glyphes spéciaux.                             */
+/* ------------------------------------------------------------------ */
+var SPECIAL_GLYPHS = "≥−";
+function richParas(text) {
+  var paras = [];
+  String(text || "").split("\n").forEach(function (para) {
+    if (para.trim() === "[barre horizontale]") { paras.push("BARRE"); return; }
+    if (!para.trim()) { paras.push([]); return; }
+    var s = para
+      .replace(/\[icône éclair\]/g, " \u0001E\u0001 ")
+      .replace(/\[picto employé\]/g, " \u0001P\u0001 ")
+      .replace(/\[logo ([^\]]+)\]/g, " \u0001L:$1\u0001 ");
+    var toks = [];
+    s.split(/\s+/).filter(Boolean).forEach(function (w) {
+      if (w[0] === "\u0001" && w[w.length - 1] === "\u0001") {
+        var inner = w.slice(1, -1);
+        if (inner === "E") toks.push(["eclair", null]);
+        else if (inner === "P") toks.push(["employe", null]);
+        else if (inner.indexOf("L:") === 0) toks.push(["logo", inner.slice(2)]);
+        return;
+      }
+      var buf = "";
+      for (var i = 0; i < w.length; i++) {
+        if (SPECIAL_GLYPHS.indexOf(w[i]) !== -1) {
+          if (buf) { toks.push(["txt", buf]); buf = ""; }
+          toks.push(["glyph", w[i]]);
+        } else buf += w[i];
+      }
+      if (buf) toks.push(["txt", buf]);
+    });
+    var merged = [];
+    toks.forEach(function (tok) {
+      if (tok[0] === "txt" &&
+          ["$.", "$,", "$;", "$", "$)"].indexOf(tok[1]) !== -1 &&
+          merged.length && merged[merged.length - 1][0] === "txt") {
+        merged[merged.length - 1] =
+          ["txt", merged[merged.length - 1][1] + " " + tok[1]];
+      } else merged.push(tok);
+    });
+    paras.push(merged);
+  });
+  return paras;
+}
+
+function tokWidth(tok, style, size, lineH) {
+  if (tok[0] === "txt") return textWidth(tok[1], style, size);
+  if (tok[0] === "glyph") return textWidth(tok[1], "dvb", size);
+  return lineH;
+}
+
+function richLayout(paras, style, size, lineH, maxW) {
+  var spaceW = textWidth(" ", style, size);
+  var lines = [];
+  paras.forEach(function (para) {
+    if (para === "BARRE") { lines.push("BARRE"); return; }
+    if (!para.length) { lines.push("BLANK"); return; }
+    var cur = [], cx = 0, prevIcon = false;
+    para.forEach(function (tok) {
+      var w = tokWidth(tok, style, size, lineH);
+      if (cur.length && cx + w > maxW) {
+        lines.push(cur); cur = []; cx = 0; prevIcon = false;
+      }
+      if (tok[0] === "txt" && /^[.,;:!?)]+$/.test(tok[1]) && prevIcon) {
+        cx -= spaceW;
+      }
+      cur.push([tok, cx]);
+      var adv = w + spaceW;
+      if (tok[0] === "logo" || tok[0] === "eclair" || tok[0] === "employe") {
+        adv -= 6;
+      }
+      cx += adv;
+      prevIcon = tok[0] === "logo" || tok[0] === "eclair" ||
+        tok[0] === "employe";
+    });
+    if (cur.length) lines.push(cur);
+  });
+  return lines;
+}
+
+function wrapText(text, style, size, maxW) {
+  var lines = [], cur = "";
+  String(text || "").split(/\s+/).filter(Boolean).forEach(function (w) {
+    var t = (cur + " " + w).trim();
+    if (textWidth(t, style, size) <= maxW || !cur) cur = t;
+    else { lines.push(cur); cur = w; }
+  });
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function fitText(text, maxW, maxLines, startSize, style) {
+  var size = startSize, lines;
+  while (size > 18) {
+    lines = wrapText(text, style, size, maxW);
+    if (lines.length <= maxLines) return { size: size, lines: lines };
+    size -= 2;
+  }
+  return { size: size, lines: wrapText(text, style, size, maxW) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Arbre de boîtes. Coordonnées px 300 dpi dans box_px, mm dans       */
+/* box_mm. Aucune décision de mise en page dans le SVG.               */
+/* ------------------------------------------------------------------ */
+function Tree(card, wPx, hPx) {
+  this.card = card;
+  this.w_px = wPx;
+  this.h_px = hPx;
+  var taille = TAILLES_MM[card.forme] || [63.0, 88.0];
+  this.w_mm = taille[0];
+  this.h_mm = taille[1];
+  this.nodes = [];
+  this.lines = {};
+  this.semantic_boxes = {};
+  this.warnings = [];
+}
+Tree.prototype.add = function (kind, boxPx, role, semantic, safe, extra) {
+  var node = {
+    kind: kind,
+    box_mm: pxBox(boxPx[0], boxPx[1], boxPx[2], boxPx[3]),
+    box_px: boxPx.map(function (v) { return Math.round(Number(v) * 100) / 100; }),
+    role: role,
+    semantic: !!semantic,
+    safe: safe !== false
+  };
+  if (extra) {
+    for (var k in extra) node[k] = extra[k];
+  }
+  this.nodes.push(node);
+  if (semantic) this.semantic_boxes[role] = node.box_mm;
+  return node;
+};
+Tree.prototype.rect = function (box, role, fill, stroke, width, radius,
+                                semantic, safe, dash) {
+  return this.add("rect", box, role, semantic, safe, {
+    fill: fill, stroke: stroke || null, stroke_width: width || 1,
+    radius: radius || 0, dash: dash || null
+  });
+};
+Tree.prototype.line = function (x0, y0, x1, y1, role, stroke, width, safe) {
+  var box = [Math.min(x0, x1), Math.min(y0, y1),
+    Math.abs(x1 - x0) || width || 2, Math.abs(y1 - y0) || width || 2];
+  return this.add("line", box, role, false, safe, {
+    points_px: [[x0, y0], [x1, y1]], stroke: stroke || INK,
+    stroke_width: width || 2
+  });
+};
+Tree.prototype.polygon = function (points, role, fill, stroke, width,
+                                   semantic, safe) {
+  var xs = points.map(function (p) { return p[0]; });
+  var ys = points.map(function (p) { return p[1]; });
+  var box = [Math.min.apply(null, xs), Math.min.apply(null, ys),
+    Math.max.apply(null, xs) - Math.min.apply(null, xs),
+    Math.max.apply(null, ys) - Math.min.apply(null, ys)];
+  return this.add("polygon", box, role, semantic, safe, {
+    points_px: points, fill: fill, stroke: stroke || null,
+    stroke_width: width || 1
+  });
+};
+Tree.prototype.ellipse = function (box, role, fill, stroke, width,
+                                   semantic, safe) {
+  return this.add("ellipse", box, role, semantic, safe, {
+    fill: fill, stroke: stroke || null, stroke_width: width || 1
+  });
+};
+Tree.prototype.text = function (x, y, text, size, role, style, color,
+                                anchor, semantic, safe, rotate) {
+  style = style || "r"; color = color || INK; anchor = anchor || "start";
+  var w = textWidth(text, style, size);
+  var bx = anchor === "middle" ? x - w / 2 : anchor === "end" ? x - w : x;
+  return this.add("text", [bx, y, w, size], role,
+    semantic !== false, safe, {
+      text: String(text == null ? "" : text), x_px: x, y_px: y,
+      size_px: size, style: style, color: color, anchor: anchor,
+      rotate: rotate || 0
+    });
+};
+Tree.prototype.icon = function (x, y, size, role, icon, color, semantic,
+                                safe, rotate) {
+  if (icon.indexOf("logo:") === 0 &&
+      CARAC_NAMES.indexOf(icon.slice(5)) === -1) {
+    this.warnings.push("logo inconnu : " + icon.slice(5));
+  }
+  return this.add("icon", [x, y, size, size], role,
+    semantic !== false, safe, {
+      icon: icon, color: color || null, rotate: rotate || 0
+    });
+};
+Tree.prototype.richLines = function (key, text, x, y, maxW, size, lineH,
+                                     rolePrefix, style, color) {
+  style = style || "r"; color = color || BODY;
+  var self = this;
+  var lines = richLayout(richParas(text), style, size, lineH, maxW);
+  var plain = [];
+  lines.forEach(function (line, i) {
+    if (line === "BARRE" || line === "BLANK") { plain.push(line); return; }
+    var words = [];
+    line.forEach(function (pair) {
+      var tok = pair[0], tx = pair[1];
+      if (tokWidth(tok, style, size, lineH) > maxW) {
+        self.warnings.push(key + " : jeton plus large que la colonne");
+      }
+      if (tok[0] === "txt") {
+        words.push(tok[1]);
+        self.text(x + tx, y + i * lineH, tok[1], size,
+          rolePrefix + "_ligne_" + (i + 1), style, color);
+      } else if (tok[0] === "glyph") {
+        words.push(tok[1]);
+        self.text(x + tx, y + i * lineH, tok[1], size,
+          rolePrefix + "_ligne_" + (i + 1), "dvb", color);
+      } else if (tok[0] === "logo") {
+        words.push("[logo " + tok[1] + "]");
+        self.icon(x + tx, y + i * lineH, lineH,
+          rolePrefix + "_logo_" + tok[1], "logo:" + tok[1]);
+      } else if (tok[0] === "eclair") {
+        words.push("[icône éclair]");
+        self.icon(x + tx, y + i * lineH, lineH,
+          rolePrefix + "_eclair", "eclair");
+      } else if (tok[0] === "employe") {
+        words.push("[picto employé]");
+        self.icon(x + tx, y + i * lineH, lineH,
+          rolePrefix + "_employe", "employe");
+      }
+    });
+    plain.push(words.join(" "));
+  });
+  this.lines[key] = plain;
+  return { lines: lines, endY: y + lines.length * lineH };
+};
+Tree.prototype.wrapped = function (key, text, x, y, maxW, size, lineH,
+                                   rolePrefix, style, color, anchor) {
+  style = style || "i"; color = color || FLAVOR; anchor = anchor || "start";
+  var self = this;
+  var lines = text ? wrapText(text, style, size, maxW) : [];
+  lines.forEach(function (line, i) {
+    if (textWidth(line, style, size) > maxW) {
+      self.warnings.push(key + " : ligne plus large que la colonne");
+    }
+    var tx = anchor === "middle" ? x + maxW / 2 : x;
+    self.text(tx, y + i * lineH, line, size,
+      rolePrefix + "_ligne_" + (i + 1), style, color, anchor);
+  });
+  this.lines[key] = lines;
+  return { lines: lines, endY: y + lines.length * lineH };
+};
+Tree.prototype.flavorFit = function (key, text, x, y, maxW, size, lineH,
+                                     limitY, rolePrefix) {
+  rolePrefix = rolePrefix || "saveur";
+  var self = this;
+  var paliers = [[size, lineH], [size - 2, lineH - 2],
+    [size - 4, lineH - 4]];
+  for (var p = 0; p < paliers.length; p++) {
+    var sz = paliers[p][0], lh = paliers[p][1];
+    var lines = text ? wrapText(text, "i", sz, maxW) : [];
+    if (!lines.length || y + (lines.length - 1) * lh + sz <= limitY) {
+      lines.forEach(function (line, i) {
+        self.text(x, y + i * lh, line, sz,
+          rolePrefix + "_ligne_" + (i + 1), "i", FLAVOR);
+      });
+      this.lines[key] = lines;
+      return { lines: lines, endY: y + lines.length * lh, size: sz };
+    }
+  }
+  var last = wrapText(text, "i", size - 4, maxW);
+  this.warnings.push(key + " ne rentre pas au dernier palier");
+  last.forEach(function (line, i) {
+    self.text(x, y + i * (lineH - 4), line, size - 4,
+      rolePrefix + "_ligne_" + (i + 1), "i", FLAVOR);
+  });
+  this.lines[key] = last;
+  return { lines: last, endY: y + last.length * (lineH - 4), size: size - 4 };
+};
+Tree.prototype.toDict = function () {
+  return {
+    id: this.card.id == null ? null : this.card.id,
+    forme: this.card.forme,
+    taille_mm: [this.w_mm, this.h_mm],
+    taille_px: [this.w_px, this.h_px],
+    taille_px_oracle: [this.w_px, this.h_px],
+    lines: this.lines,
+    lignes: this.lines,
+    semantic_boxes: this.semantic_boxes,
+    boites_semantiques_mm: this.semantic_boxes,
+    nodes: this.nodes,
+    noeuds: this.nodes,
+    warnings: this.warnings,
+    alertes_hors_carte: this.warnings
+  };
+};
+
+function darken(hex, f) {
+  f = f == null ? 0.4 : f;
+  var c = [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); });
+  return "#" + c.map(function (v) {
+    return ("0" + Math.round(v * f).toString(16)).slice(-2);
+  }).join("");
+}
+function tint(hex, f) {
+  f = f == null ? 0.62 : f;
+  var c = [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); });
+  return "#" + c.map(function (v) {
+    return ("0" + Math.round(v + (255 - v) * f).toString(16)).slice(-2);
+  }).join("");
+}
+
+function valueBox(tree, x, y, value, sizeMm, role) {
+  sizeMm = sizeMm || 10; role = role || "valeur";
+  var s = mm(sizeMm);
+  tree.rect([x, y, s, s], role + "_boite", WHITE, BROWN, 3, 8, true);
+  tree.text(x + s / 2, y + (s - 56) / 2 - 4, value, 56, role,
+    "db", RED, "middle");
+}
+
+function shieldPostit(tree, cx, cy, sizeMm) {
+  sizeMm = sizeMm || 8;
+  var s = mm(sizeMm), x = cx - s / 2, y = cy - s / 2;
+  tree.rect([x, y, s, s], "badge_persistant", POSTIT_PINK, BROWN, 2, 8,
+    true, false);
+  var f = Math.floor(s / 4);
+  tree.polygon([[x + s - f, y + s], [x + s, y + s - f], [x + s, y + s]],
+    "badge_persistant_coin", POSTIT_FOLD, BROWN, 2);
+  var bx0 = x + 14, by0 = y + 10, bx1 = x + s - 14, by1 = y + s - 10;
+  var bxc = (bx0 + bx1) / 2;
+  tree.polygon([[bx0, by0], [bx1, by0],
+    [bx1, by0 + (by1 - by0) * 0.55], [bxc, by1],
+    [bx0, by0 + (by1 - by0) * 0.55]],
+    "badge_persistant_bouclier", WHITE, BROWN, 3, true);
+}
+
+function stamp(tree, cx, cy, tag, sizeMm) {
+  sizeMm = sizeMm || 9;
+  var s = mm(sizeMm), r = s / 2 - 4;
+  var color = CARAC_COLORS[tag] || INK;
+  tree.ellipse([cx - r + 3, cy - r + 2, 2 * r, 2 * r],
+    "tampon_tag_ombre", "none", color, 3, true);
+  tree.ellipse([cx - r, cy - r, 2 * r, 2 * r], "tampon_tag", "none",
+    color, 5, true);
+  var r2 = r - 14;
+  tree.ellipse([cx - r2, cy - r2, 2 * r2, 2 * r2],
+    "tampon_tag_interieur", "none", color, 2);
+  tree.icon(cx - r2 * 0.75, cy - r2 * 0.75, r2 * 1.5, "tag_logo",
+    "logo:" + tag);
+}
+
+function buildEvent(card) {
+  var t = new Tree(card, W_COMP, H_COMP);
+  t.rect([0, 0, t.w_mm * PX_MM, t.h_mm * PX_MM], "fond", CREAM,
+    null, 1, 0, false, false);
+  var inset = mm(3.175);
+  t.rect([inset, inset, W_COMP - 2 * inset, H_COMP - 2 * inset],
+    "cadre", "none", BROWN, 2, 0, false, false, "14 8");
+  t.rect([mm(7), mm(11), mm(13), mm(73)], "bande_dossier", WHITE,
+    BROWN, 2, 0, false, false);
+  var branches = parseDeblocage(card.deblocage);
+  var present = {};
+  (card.choix_chantier || []).forEach(function (c) { present[c] = true; });
+  var tabNum = {};
+  branches.forEach(function (b) {
+    if (CHANTIER_COLORS[b[0]]) tabNum[b[0]] = b[1];
+  });
+  (card.niveaux_ouverts || []).forEach(function (item) {
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      if (!(item.chantier in tabNum)) tabNum[item.chantier] = item.niveau;
+    } else if (Array.isArray(item) && item.length === 2) {
+      if (!(item[0] in tabNum)) tabNum[item[0]] = item[1];
+    }
+  });
+  var badgeCreux = !!card.badge_creux;
+  var tabY = mm(14);
+  CHANTIERS.forEach(function (chant) {
+    var y = tabY;
+    tabY += mm(12);
+    var num = tabNum[chant];
+    if (present[chant] || num != null) {
+      var role = "onglet_" + chant;
+      if (badgeCreux && num != null && !present[chant]) {
+        t.rect([0, y, mm(11), mm(10)], role, CREAM,
+          CHANTIER_COLORS[chant], 8, 6, true, false);
+        t.text(mm(11) / 2, y + (mm(10) - 56) / 2 - 6, num, 56,
+          role + "_numero", "b", darken(CHANTIER_COLORS[chant]), "middle");
+      } else {
+        t.rect([0, y, mm(11), mm(10)], role,
+          CHANTIER_COLORS[chant], BROWN, 2, 6, true, false);
+        if (num != null) {
+          t.text(mm(11) / 2, y + (mm(10) - 56) / 2 - 6, num, 56,
+            role + "_numero", "b", INK, "middle");
+        }
+      }
+    }
+  });
+  t.polygon([[mm(5), mm(11)], [mm(20), mm(14)], [mm(20), mm(11)]],
+    "pli", CREAM, null, 1, false, false);
+  t.line(mm(5), 0, mm(5), mm(11), "pli_ligne_1", "#333333", 2, false);
+  t.line(mm(20), mm(14), mm(5), mm(11), "pli_ligne_2", "#333333", 2, false);
+  t.line(mm(20), mm(14), mm(20), mm(88), "pli_ligne_3", "#333333", 2, false);
+  [61, 61.6, 62.3].forEach(function (rx, i) {
+    t.line(mm(rx), 0, mm(rx), mm(88), "ligne_droite_" + i, "#333333", 2, false);
+  });
+  var age = null;
+  branches.forEach(function (b) {
+    if (age === null && b[0].toLowerCase().indexOf("âge") === 0) age = b[1];
+  });
+  if (age !== null) {
+    var twAge = textWidth(age, "b", 28);
+    t.text(mm(19) - twAge, mm(81), age, 28, "age", "b", INK);
+  }
+  if (card.tag) {
+    t.text(mm(6.5), mm(3), card.points_action, 56, "valeur", "db", RED);
+    stamp(t, mm(16.5), mm(7.5), card.tag);
+  } else {
+    t.text(mm(8), mm(3.5), card.points_action, 64, "valeur", "db", RED);
+  }
+  if (card.persistant) {
+    shieldPostit(t, W_COMP - mm(7.3), mm(6.5), 8);
+  }
+  var maxW = W_COMP - mm(3) - mm(8) - mm(3) - mm(22);
+  var fit = fitText(card.nom, maxW, 2, 44, "db");
+  t.lines.titre = fit.lines;
+  var ty = mm(3.5);
+  fit.lines.forEach(function (line, i) {
+    var lw = textWidth(line, "db", fit.size);
+    t.text(mm(22) + (maxW - lw) / 2, ty, line, fit.size,
+      "titre_ligne_" + (i + 1), "db", INK);
+    ty += fit.size + 2;
+  });
+  var tx = mm(24), tw = W_COMP - mm(24) - mm(5);
+  var rich = t.richLines("texte", card._texte || "", tx, mm(22), tw,
+    34, 48, "texte");
+  var ySav = Math.max(mm(64), rich.endY + mm(4));
+  var fl = wrapText(card._saveur || "", "i", 26, tw);
+  if (ySav + Math.max(0, fl.length - 1) * 34 + 26 > H_COMP - mm(4)) {
+    ySav = rich.endY + mm(4);
+  }
+  t.flavorFit("saveur", card._saveur || "", tx, ySav, tw, 26, 34,
+    H_COMP - mm(4));
+  return t;
+}
+
+function drawSwitch(tree, x, y, w, h, color, on, role) {
+  tree.rect([x, y, w, h], role, on ? WHITE : "#e8e2d4", BROWN, 2,
+    h / 2, true);
+  var knob = h - 8;
+  var kx = on ? x + 4 : x + w - knob - 4;
+  tree.ellipse([kx, y + 4, knob, knob], role + "_bouton", color, BROWN,
+    2, true);
+}
+
+function buildProject(card) {
+  var t = new Tree(card, W_COMP, H_COMP);
+  t.rect([0, 0, t.w_mm * PX_MM, t.h_mm * PX_MM], "fond", CREAM,
+    null, 1, 0, false, false);
+  var panel = [mm(3), mm(3), W_COMP - mm(6), H_COMP - mm(6)];
+  t.rect(panel, "panneau", WHITE, RULE, 2, 12, false, false);
+  var colX1 = mm(22);
+  var cxCol = (mm(3) + colX1) / 2;
+  t.line(colX1, panel[1] + 6, colX1, panel[1] + panel[3] - 6,
+    "colonne_ligne", RULE, 2, false);
+  valueBox(t, cxCol - mm(5), mm(6), card.points_action);
+  var onSet = {};
+  (card.choix_chantier || []).forEach(function (c) { onSet[c] = true; });
+  var rowY = mm(22);
+  CHANTIERS.forEach(function (chant) {
+    var cy = rowY + mm(4);
+    t.rect([mm(5), cy - mm(2.5), mm(5), mm(5)], "declencheur_" + chant,
+      CHANTIER_COLORS[chant], BROWN, 2, 5, true);
+    drawSwitch(t, mm(12.5), cy - mm(2.5), mm(8), mm(5),
+      CHANTIER_COLORS[chant], !!onSet[chant], "switch_" + chant);
+    rowY += mm(8);
+  });
+  var x0 = mm(24), x1 = W_COMP - mm(6);
+  var fit = fitText(card.nom, x1 - x0, 2, 40, "db");
+  t.lines.titre = fit.lines;
+  var ty = mm(5);
+  fit.lines.forEach(function (line, i) {
+    t.text(x0, ty, line, fit.size, "titre_ligne_" + (i + 1), "db", INK);
+    ty += fit.size + 2;
+  });
+  var chemin = (card.projet_chemin || []).slice();
+  var n = chemin.length;
+  var subH = mm(7) + Math.max(0, n - 1) * mm(6.5) + mm(5) + mm(2);
+  var sub = [x0, ty + mm(4), x1 - x0, subH];
+  t.rect(sub, "sous_taches_boite", JIRA_GREY, RULE, 2, 10, true);
+  t.text(sub[0] + mm(3), sub[1] + mm(2), "SOUS-TÂCHES · " + n, 20,
+    "sous_taches_libelle", "sb", MUTED);
+  chemin.forEach(function (key, j) {
+    var ry = sub[1] + mm(7) + j * mm(6.5);
+    t.rect([sub[0] + mm(3), ry, mm(5), mm(5)],
+      "etape_" + (j + 1) + "_" + key,
+      CHANTIER_COLORS[key] || WHITE, INK, 2, 4, true);
+    t.line(sub[0] + mm(11), ry + mm(2.5), sub[0] + sub[2] - mm(4),
+      ry + mm(2.5), "etape_" + (j + 1) + "_ligne", "#d0d0d0", 3);
+  });
+  var descW = x1 - x0 - mm(6);
+  var dlines = richLayout(richParas(card._texte || ""), "r", 32, 44, descW);
+  var descH = Math.max(mm(13), mm(6) + dlines.length * 44 + mm(4));
+  var desc = [x0, sub[1] + sub[3] + mm(4), x1 - x0, descH];
+  t.rect(desc, "description_boite", WHITE, RULE, 2, 10, true);
+  t.text(desc[0] + mm(3), desc[1] + mm(2), "DESCRIPTION", 20,
+    "description_libelle", "sb", MUTED);
+  t.richLines("texte", card._texte || "", desc[0] + mm(3),
+    desc[1] + mm(6), descW, 32, 44, "texte");
+  if (card._saveur) {
+    t.flavorFit("saveur", card._saveur, x0,
+      desc[1] + desc[3] + mm(3), x1 - x0, 24, 31, H_COMP - mm(4));
+  } else {
+    t.lines.saveur = [];
+  }
+  return t;
+}
+
+function buildDepartment(card) {
+  var t = new Tree(card, W_COMP, H_COMP);
+  var dept = card.departement_type;
+  var deptC = CHANTIER_COLORS[dept] || WHITE;
+  var tintC = tint(deptC);
+  t.rect([0, 0, t.w_mm * PX_MM, t.h_mm * PX_MM], "fond", CREAM,
+    null, 1, 0, false, false);
+  var rail = [mm(3), mm(3), mm(15), mm(47)];
+  t.rect(rail, "rail", WHITE, RULE, 2, 12, false, false);
+  var railCx = rail[0] + rail[2] / 2;
+  valueBox(t, railCx - mm(5), mm(6), card.points_action);
+  t.line(railCx, mm(16), railCx, mm(35), "rail_ligne", INK, 2, false);
+  var chips = dept !== "Projets" ? [dept, "Projets"] : ["Projets"];
+  chips.forEach(function (c, j) {
+    var y0 = mm(20) + j * mm(9);
+    t.rect([railCx - mm(6.5), y0, mm(13), mm(7)],
+      "gestionnaire_possible_" + c, CHANTIER_COLORS[c], BROWN, 2, 5, true);
+  });
+  var branches = parseDeblocage(card.deblocage);
+  var chantierBranch = null;
+  branches.forEach(function (b) {
+    if (!chantierBranch && CHANTIER_COLORS[b[0]]) chantierBranch = b;
+  });
+  if (chantierBranch) {
+    var dchant = chantierBranch[0], dniveau = chantierBranch[1];
+    if (card.deblocage_dans_boite && chips.indexOf(dchant) !== -1) {
+      var j = chips.indexOf(dchant);
+      var y0b = mm(20) + j * mm(9);
+      t.text(railCx, y0b + (mm(7) - 40) / 2 - 2, dniveau, 40,
+        "deblocage_numero", "b", INK, "middle");
+    } else {
+      t.rect([railCx - mm(5), mm(38), mm(10), mm(10)],
+        "deblocage_carre", CHANTIER_COLORS[dchant], BROWN, 2, 6, true);
+      t.text(railCx, mm(38) + (mm(10) - 56) / 2 - 6, dniveau, 56,
+        "deblocage_numero", "b", INK, "middle");
+    }
+  }
+  var tag = card.tag;
+  var nameX1 = W_COMP - mm(4) - (tag ? mm(11) : 0);
+  var nameBox = [mm(20), mm(3), nameX1 - mm(20), mm(10)];
+  t.rect(nameBox, "nom_boite", deptC, BROWN, 3, 10, true, false);
+  var fit = fitText(card.nom, nameBox[2] - mm(6), 1, 34, "db");
+  t.lines.titre = fit.lines;
+  t.text(mm(23), mm(3) + (mm(10) - fit.size) / 2 - 2, fit.lines[0],
+    fit.size, "titre_ligne_1", "db", INK);
+  if (tag) {
+    t.icon(W_COMP - mm(13), mm(4), mm(8), "tag_logo", "logo:" + tag);
+  }
+  t.line(rail[0] + rail[2], mm(10.5), mm(20), mm(10.5),
+    "connecteur_nom", INK, 3, false);
+  var teamY = mm(42);
+  t.line(rail[0] + rail[2], teamY, W_COMP - mm(1), teamY,
+    "ligne_equipe", INK, 3, false);
+  t.polygon([[W_COMP - mm(1), teamY],
+    [W_COMP - mm(4), teamY - mm(2)], [W_COMP - mm(4), teamY + mm(2)]],
+    "fleche_equipe", INK, null, 1, false, false);
+  [mm(26), mm(44)].forEach(function (sx0, i) {
+    var slot = [sx0, teamY - mm(6), mm(12), mm(12)];
+    t.rect(slot, "emplacement_" + (i + 1), tintC, deptC, 3, 8, true);
+    t.icon(sx0 + mm(2.5), teamY - mm(3.5), mm(7),
+      "emplacement_" + (i + 1) + "_icone", "employe", deptC);
+  });
+  if (card.maturation) {
+    var zone = [mm(38), mm(19), mm(18), mm(13)];
+    t.rect(zone, "zone_maturation", "none", BROWN, 3, 0, true, true,
+      "14 8");
+    t.icon(mm(43), mm(21.5), mm(8), "maturation_sablier", "sablier");
+  }
+  t.line(railCx, mm(50), railCx, mm(56), "coude_action", INK, 3, false);
+  var act = [mm(3), mm(56), W_COMP - mm(7), mm(10)];
+  t.rect(act, "action_boite", tintC, deptC, 4, 12, true, false);
+  var lines = wrapText(card._texte || "", "sb", 32, act[2] - mm(8));
+  t.lines.texte = lines;
+  var ay = act[1] + (act[3] - lines.length * 42) / 2;
+  lines.forEach(function (line, i) {
+    t.text(act[0] + act[2] / 2, ay, line, 32,
+      "texte_ligne_" + (i + 1), "sb", INK, "middle");
+    ay += 42;
+  });
+  if (card._saveur) {
+    var fl = wrapText(card._saveur, "i", 24, W_COMP - mm(7));
+    if (fl.length > 4) {
+      t.warnings.push("saveur département plus de 4 lignes");
+    }
+    t.lines.saveur = fl;
+    var fy = mm(68);
+    fl.forEach(function (line, i) {
+      t.text(mm(3), fy, line, 24, "saveur_ligne_" + (i + 1), "i", FLAVOR);
+      fy += 31;
+    });
+  } else {
+    t.lines.saveur = [];
+  }
+  var ageBranch = null;
+  branches.forEach(function (b) {
+    if (ageBranch === null && b[0].toLowerCase().indexOf("âge") === 0) {
+      ageBranch = b[1];
+    }
+  });
+  if (ageBranch !== null) {
+    var twAge = textWidth(ageBranch, "b", 28);
+    t.text(W_COMP - mm(4) - twAge, H_COMP - mm(6), ageBranch, 28,
+      "age", "b", INK);
+  }
+  return t;
+}
+
+function buildEmployee(card) {
+  var t = new Tree(card, W_EMP, H_EMP);
+  var interests = (card.interets && card.interets.length)
+    ? card.interets.slice() : ["Neutre"];
+  t.rect([0, 0, t.w_mm * PX_MM, t.h_mm * PX_MM], "fond", WHITE,
+    null, 1, 0, false, false);
+  var n = interests.length, slant = 200;
+  if (n === 1) {
+    t.rect([0, 0, W_EMP, H_EMP / 2], "banniere_1",
+      CHANTIER_COLORS[interests[0]], null, 1, 0, false, false);
+  } else {
+    interests.forEach(function (name, i) {
+      var xTop0 = Math.floor(i * W_EMP / n);
+      var xTop1 = Math.floor((i + 1) * W_EMP / n);
+      var xBot1 = i === n - 1 ? W_EMP : xTop1 - slant;
+      t.polygon([[xTop0, 0], [xTop1, 0],
+        [xBot1, Math.floor(H_EMP / 2)],
+        [xTop0 - slant, Math.floor(H_EMP / 2)]],
+        "banniere_" + (i + 1) + "_" + name, CHANTIER_COLORS[name],
+        null, 1, false, false);
+    });
+  }
+  t.line(0, H_EMP / 2, W_EMP, H_EMP / 2, "banniere_ligne", WHITE, 3, false);
+  var fit = fitText(card.nom, W_EMP - 72, 1, 62, "db");
+  t.lines.titre = fit.lines;
+  t.text(36, 36, fit.lines[0], fit.size, "titre_ligne_1", "db", INK);
+  var ovalW = 236, ovalH = 277;
+  var oy = Math.floor((H_EMP - ovalH) / 2);
+  var nOvales = parseInt(card.ovales || 1, 10);
+  for (var i = 0; i < nOvales; i++) {
+    var x = 42 + i * (ovalW + 16);
+    var ring = CHANTIER_COLORS[interests[i % n]];
+    t.ellipse([x - 6, oy - 6, ovalW + 12, ovalH + 12],
+      "ovale_" + (i + 1) + "_anneau", ring, INK, 3, true);
+    t.ellipse([x, oy, ovalW, ovalH], "ovale_" + (i + 1), WHITE, INK,
+      4, true);
+  }
+  var dw = textWidth("$", "b", 56);
+  var nCout = parseInt(card.cout || 0, 10);
+  for (var d = 0; d < nCout; d++) {
+    t.text(42 + d * (dw + 14), 428, "$", 56, "cout_dollar_" + (d + 1),
+      "b", GREEN_D);
+  }
+  var chips = (card.traits || []).slice();
+  var boxes = chips.length === 2
+    ? [[770, 275, 230, 58], [770, 352, 230, 58]]
+    : chips.length === 1 ? [[770, 300, 230, 50]] : [];
+  chips.forEach(function (trait, j) {
+    var box = boxes[j];
+    if (!box) {
+      t.warnings.push("trait sans boîte prévue : rang " + (j + 1));
+      return;
+    }
+    var fill = CHANTIER_COLORS[interests[j % n]];
+    t.rect(box, "trait_" + (j + 1) + "_boite", fill, INK, 3, 16, true);
+    var tf = fitText(trait, box[2] - 24, 1, 30, "b");
+    t.text(box[0] + box[2] / 2, box[1] + (box[3] - tf.size) / 2 - 2,
+      tf.lines[0], tf.size, "trait_" + (j + 1), "b", INK, "middle");
+  });
+  var tile = chips.length ? [506, 290, 152, 190] : [640, 290, 190, 190];
+  t.rect(tile, "passif_tuile", WHITE, RULE, 2, 16, true);
+  if (card.passif) {
+    t.icon(tile[0] + tile[2] / 2 - 75, tile[1] + 18, 150,
+      "passif_icone", "passif:" + card.passif);
+  }
+  var barC = n > 1 ? CHANTIER_COLORS[interests[1]]
+    : CHANTIER_COLORS[interests[0]];
+  t.rect([tile[0] + 30, tile[1] + tile[3] - 26, tile[2] - 60, 10],
+    "passif_barre", barC, null, 1, 5, true);
+  var deb = String(card.deblocage == null ? "" : card.deblocage);
+  if (deb) {
+    var twDeb = textWidth(deb, "b", 26);
+    t.text(W_EMP - mm(3.2) - twDeb, H_EMP - mm(5.3), deb, 26, "age",
+      "b", INK);
+  }
+  t.lines.texte = [];
+  t.lines.saveur = [];
+  return t;
+}
+
+function buildType(card) {
+  var t = new Tree(card, W_TYPE, H_TYPE);
+  var stats = card.stats_depart || {};
+  t.rect([0, 0, t.w_mm * PX_MM, t.h_mm * PX_MM], "fond", "#f2efe8",
+    null, 1, 0, false, false);
+  t.rect([0, 0, W_TYPE, mm(11)], "entete", INK, null, 1, 0, false, false);
+  t.text(mm(4), mm(3), card.nom, 54, "titre_ligne_1", "db", WHITE);
+  t.lines.titre = [card.nom];
+  var porte = card.porte || {};
+  var pname = porte.caracteristique;
+  var pseuil = porte.minimum;
+  var pcolor = CARAC_COLORS[pname] || INK;
+  var ptxt = "≥ " + pseuil;
+  var pw = textWidth(ptxt, "dvb", 26);
+  var px1 = W_TYPE - mm(4);
+  var px0 = px1 - (pw + 62 + 16);
+  var py0 = mm(3);
+  t.rect([px0, py0, px1 - px0, mm(6.5)], "porte_boite", "#3a2f24",
+    pcolor, 3, 10, true);
+  if (pname) {
+    t.icon(px0 + 8, py0 + mm(1), mm(4.5), "porte_logo", "logo:" + pname);
+  }
+  t.text(px0 + 62, py0 + mm(1.9), ptxt, 26, "porte_seuil", "dvb", WHITE);
+  var ay = mm(12.5);
+  var acc = t.wrapped("saveur", card._saveur || "", mm(4), ay,
+    W_TYPE - mm(8), 22, 28, "saveur");
+  ay = ay + acc.lines.length * 28;
+  var ruleLines = wrapText(card._texte || "", "r", 26, W_TYPE - mm(16));
+  var by0 = ay + mm(1);
+  var bannerH = mm(12);
+  var tileH = mm(10), gap = mm(1.5);
+  var segY1 = H_TYPE - mm(2.5);
+  var by1 = by0 + bannerH;
+  var ty0 = by1 + mm(2);
+  var segY0 = ty0 + 2 * tileH + gap + mm(2);
+  if (segY1 - segY0 < mm(4)) {
+    bannerH = Math.min(mm(12), ruleLines.length * 34 + mm(4));
+    by1 = by0 + bannerH;
+    ty0 = by1 + mm(2);
+    segY0 = ty0 + 2 * tileH + gap + mm(2);
+  }
+  if (segY1 - segY0 < mm(4)) {
+    tileH = mm(9);
+    segY0 = ty0 + 2 * tileH + gap + mm(2);
+  }
+  t.rect([mm(4), by0, W_TYPE - mm(8), bannerH], "regle_boite", WHITE,
+    RULE, 2, 10, true);
+  t.rect([mm(4), by0 + 6, 8, bannerH - 12], "regle_barre", pcolor,
+    null, 1, 0, false, false);
+  t.lines.texte = ruleLines;
+  var ry = by0 + mm(1.5);
+  ruleLines.forEach(function (line, i) {
+    t.text(mm(8.5), ry, line, 26, "texte_ligne_" + (i + 1), "r", INK);
+    ry += 34;
+  });
+  if (ry - 34 + 26 > by0 + bannerH) {
+    t.warnings.push("texte : règle plus haute que sa bannière");
+  }
+  var tx0 = mm(4), tx1 = W_TYPE - mm(4);
+  var tileW = (tx1 - tx0 - 2 * gap) / 3;
+  for (var row = 0; row < 2; row++) {
+    for (var col = 0; col < 3; col++) {
+      var i = row * 3 + col;
+      var name = CARAC_NAMES[i];
+      var present = Object.prototype.hasOwnProperty.call(stats, name);
+      var val = stats[name];
+      var color = CARAC_COLORS[name];
+      var x0 = tx0 + col * (tileW + gap);
+      var y0 = ty0 + row * (tileH + gap);
+      var box = [x0, y0, tileW, tileH];
+      if (present) {
+        t.rect(box, "stat_" + name + "_tuile", WHITE, RULE, 2, 10, true);
+      } else {
+        /* Absente : contour pointillé, diagonale, aucune valeur.
+           Zéro garde une tuile pleine et un tiret. La distinction
+           tient à la forme et au contour, pas à la couleur seule. */
+        t.rect(box, "stat_" + name + "_tuile_absente", "#f7f3ea", MUTED,
+          2, 10, true, true, "10 7");
+        t.line(x0 + 12, y0 + tileH - 12, x0 + tileW - 12, y0 + 12,
+          "stat_" + name + "_absente_diagonale", MUTED, 2);
+      }
+      t.icon(x0 + 10, y0 + 8, tileH * 0.42, "stat_" + name + "_logo",
+        "logo:" + name, present && val ? null : "#8a8174");
+      if (present) {
+        var txt = val ? String(val) : String.fromCharCode(8211);
+        t.text(x0 + tileH * 0.42 + 20, y0 + 6, txt, 46,
+          "stat_" + name + "_valeur", "db", val ? INK : "#5f574c");
+      }
+      t.text(x0 + 10, y0 + tileH - 40, name, 20,
+        "stat_" + name + "_nom", "sb", MUTED);
+      if (present && val) {
+        var bw = (tileW - 20) * val / 4;
+        t.rect([x0 + 10, y0 + tileH - 9, bw, 5],
+          "stat_" + name + "_barre", color, null, 1, 3, true);
+      }
+    }
+  }
+  var segX0 = mm(4), segX1 = W_TYPE - mm(4);
+  var segW = (segX1 - segX0) / 3;
+  t.rect([segX0, segY0, segX1 - segX0, segY1 - segY0],
+    "piste_boite", WHITE, INK, 2, 12, true, false);
+  (card.piste || []).forEach(function (item, i) {
+    var label = item.moment;
+    var nEcl = parseInt(item.eclairs || 0, 10);
+    var x0 = segX0 + i * segW;
+    var active = label === "Été";
+    if (active) {
+      t.rect([x0 + 2, segY0 + 2, segW - 4, segY1 - segY0 - 4],
+        "piste_active", GREEN_SEGMENT, null, 1, 10, true, false);
+    }
+    var txtC = active ? WHITE : INK;
+    var total = nEcl * 32 + Math.max(0, nEcl - 1) * 4 + 4 +
+      textWidth(label, "b", 24);
+    var cx = x0 + (segW - total) / 2;
+    for (var j = 0; j < nEcl; j++) {
+      t.icon(cx, segY0 + 8, 32, "piste_" + label + "_eclair_" + (j + 1),
+        "eclair", txtC);
+      cx += 36;
+    }
+    t.text(cx, segY0 + 12, label, 24, "piste_" + label, "b", txtC);
+    if (i) {
+      t.line(x0, segY0 + 6, x0, segY1 - 6, "piste_separateur_" + i,
+        RULE, 2, false);
+    }
+  });
+  return t;
+}
+
+var BUILDERS = {
+  evenement: buildEvent,
+  projet: buildProject,
+  departement: buildDepartment,
+  employe: buildEmployee,
+  type: buildType
+};
+
+function buildTree(card) {
+  var builder = BUILDERS[card.forme];
+  if (!builder) throw new Error("forme inconnue : " + card.forme);
+  var tree = builder(card);
+  /* Débordement hors carte : signalé, jamais tronqué. */
+  tree.nodes.forEach(function (node) {
+    if (node.kind !== "text" || !node.safe) return;
+    var b = node.box_px;
+    if (b[0] < -1 || b[1] < -1 ||
+        b[0] + b[2] > tree.w_px + 1 || b[1] + b[3] > tree.h_px + 1) {
+      tree.warnings.push("texte hors carte : " + node.role);
+    }
+  });
+  return tree.toDict();
+}
+
+/* ------------------------------------------------------------------ */
+/* Icônes génériques dessinées en code, boîte 100 sur 100.            */
+/* Aucun fichier externe, aucun pictogramme repris d'ailleurs :       */
+/* formes simples, lisibles en petit, couleur de la caractéristique.  */
+/* ------------------------------------------------------------------ */
+function iconInner(icon, color) {
+  var c = color || "#333333";
+  if (icon.indexOf("logo:") === 0) {
+    var name = icon.slice(5);
+    c = color || CARAC_COLORS[name] || "#333333";
+    switch (name) {
+      case "Social":
+        return '<circle cx="35" cy="34" r="15" fill="' + c + '"/>' +
+          '<circle cx="67" cy="34" r="15" fill="' + c + '" opacity="0.55"/>' +
+          '<path d="M12 86 Q12 58 35 58 Q58 58 58 86 Z" fill="' + c + '"/>' +
+          '<path d="M46 86 Q48 62 67 60 Q88 62 88 86 Z" fill="' + c +
+          '" opacity="0.55"/>';
+      case "Environnemental":
+        return '<path d="M82 14 Q30 18 18 62 Q14 80 20 88 Q30 84 44 80 ' +
+          'Q84 66 82 14 Z" fill="' + c + '"/>' +
+          '<path d="M24 84 Q44 52 76 24" fill="none" stroke="#ffffff" ' +
+          'stroke-width="5" stroke-linecap="round"/>';
+      case "Gouvernance":
+        return '<polygon points="50,10 90,34 10,34" fill="' + c + '"/>' +
+          '<rect x="16" y="42" width="10" height="34" fill="' + c + '"/>' +
+          '<rect x="45" y="42" width="10" height="34" fill="' + c + '"/>' +
+          '<rect x="74" y="42" width="10" height="34" fill="' + c + '"/>' +
+          '<rect x="10" y="82" width="80" height="8" fill="' + c + '"/>';
+      case "Légal":
+        return '<rect x="47" y="12" width="6" height="62" fill="' + c + '"/>' +
+          '<rect x="14" y="20" width="72" height="6" fill="' + c + '"/>' +
+          '<path d="M20 26 L8 52 L32 52 Z" fill="none" stroke="' + c +
+          '" stroke-width="5"/>' +
+          '<path d="M80 26 L68 52 L92 52 Z" fill="none" stroke="' + c +
+          '" stroke-width="5"/>' +
+          '<path d="M4 52 Q20 64 36 52 Z" fill="' + c + '"/>' +
+          '<path d="M64 52 Q80 64 96 52 Z" fill="' + c + '"/>' +
+          '<rect x="32" y="80" width="36" height="8" fill="' + c + '"/>';
+      case "Criminel":
+        return '<path d="M8 38 Q50 16 92 38 Q92 66 66 74 Q50 66 34 74 ' +
+          'Q8 66 8 38 Z" fill="' + c + '"/>' +
+          '<ellipse cx="32" cy="48" rx="10" ry="7" fill="#ffffff"/>' +
+          '<ellipse cx="68" cy="48" rx="10" ry="7" fill="#ffffff"/>';
+      case "Performance":
+        return '<rect x="14" y="58" width="16" height="30" fill="' + c +
+          '" opacity="0.45"/>' +
+          '<rect x="42" y="42" width="16" height="46" fill="' + c +
+          '" opacity="0.7"/>' +
+          '<rect x="70" y="24" width="16" height="64" fill="' + c + '"/>' +
+          '<polyline points="14,50 48,34 84,14" fill="none" stroke="' +
+          c + '" stroke-width="6" stroke-linecap="round"/>';
+      default:
+        return '<polygon points="50,8 92,50 50,92 8,50" fill="none" ' +
+          'stroke="' + c + '" stroke-width="7"/>';
+    }
+  }
+  if (icon === "eclair") {
+    return '<polygon points="56,4 18,56 42,56 34,96 82,40 54,40" fill="' +
+      c + '"/>';
+  }
+  if (icon === "employe") {
+    return '<circle cx="50" cy="30" r="18" fill="' + c + '"/>' +
+      '<path d="M14 92 Q14 56 50 56 Q86 56 86 92 Z" fill="' + c + '"/>';
+  }
+  if (icon === "sablier") {
+    return '<path d="M20 5 H80 M20 95 H80 M25 5 L75 95 M75 5 L25 95" ' +
+      'fill="none" stroke="#5d4634" stroke-width="7"/>' +
+      '<path d="M35 78 L65 78 L50 58 Z" fill="#b98a2f"/>';
+  }
+  if (icon.indexOf("passif:") === 0) {
+    var kind = icon.slice(7);
+    c = color || INK;
+    switch (kind) {
+      case "ap":
+        return '<circle cx="50" cy="50" r="40" fill="none" stroke="' + c +
+          '" stroke-width="8"/>' +
+          '<path d="M50 28 V72 M28 50 H72" stroke="' + c +
+          '" stroke-width="10" stroke-linecap="round"/>';
+      case "ep":
+        return '<polygon points="56,4 18,56 42,56 34,96 82,40 54,40" ' +
+          'fill="' + c + '"/>' +
+          '<circle cx="50" cy="50" r="46" fill="none" stroke="' + c +
+          '" stroke-width="6" opacity="0.5"/>';
+      case "activer":
+        return '<rect x="8" y="32" width="84" height="36" rx="18" ' +
+          'fill="none" stroke="' + c + '" stroke-width="8"/>' +
+          '<circle cx="70" cy="50" r="13" fill="' + c + '"/>';
+      case "bureau":
+        return '<rect x="14" y="14" width="52" height="72" fill="none" ' +
+          'stroke="' + c + '" stroke-width="8"/>' +
+          '<rect x="26" y="28" width="12" height="12" fill="' + c + '"/>' +
+          '<rect x="46" y="28" width="12" height="12" fill="' + c + '"/>' +
+          '<rect x="26" y="50" width="12" height="12" fill="' + c + '"/>' +
+          '<rect x="46" y="50" width="12" height="12" fill="' + c + '"/>' +
+          '<path d="M66 86 L92 86 L92 44 L66 44" fill="none" stroke="' +
+          c + '" stroke-width="8"/>';
+      default:
+        return '<circle cx="50" cy="50" r="36" fill="none" stroke="' + c +
+          '" stroke-width="8"/>';
+    }
+  }
+  return "";
+}
+
+/* ------------------------------------------------------------------ */
+/* SVG depuis l'arbre, sans décision de mise en page.                 */
+/* ------------------------------------------------------------------ */
+var FONT_WEIGHT = { r: 400, m: 500, sb: 600, b: 700, db: 800, i: 400,
+  dvb: 700 };
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+function f2(v) { return Number(v).toFixed(2); }
+
+function nodeSvg(node) {
+  var b = node.box_px, x = b[0], y = b[1], w = b[2], h = b[3];
+  var role = esc(node.role);
+  switch (node.kind) {
+    case "rect": {
+      var dash = node.dash
+        ? ' stroke-dasharray="' + esc(node.dash) + '"' : "";
+      return '<rect data-role="' + role + '" x="' + f2(x) + '" y="' +
+        f2(y) + '" width="' + f2(w) + '" height="' + f2(h) + '" rx="' +
+        (node.radius || 0) + '" fill="' + (node.fill || "none") +
+        '" stroke="' + (node.stroke || "none") + '" stroke-width="' +
+        (node.stroke_width || 1) + '"' + dash + "/>";
+    }
+    case "ellipse":
+      return '<ellipse data-role="' + role + '" cx="' + f2(x + w / 2) +
+        '" cy="' + f2(y + h / 2) + '" rx="' + f2(w / 2) + '" ry="' +
+        f2(h / 2) + '" fill="' + (node.fill || "none") + '" stroke="' +
+        (node.stroke || "none") + '" stroke-width="' +
+        (node.stroke_width || 1) + '"/>';
+    case "line": {
+      var p = node.points_px;
+      return '<line data-role="' + role + '" x1="' + f2(p[0][0]) +
+        '" y1="' + f2(p[0][1]) + '" x2="' + f2(p[1][0]) + '" y2="' +
+        f2(p[1][1]) + '" stroke="' + node.stroke + '" stroke-width="' +
+        node.stroke_width + '"/>';
+    }
+    case "polygon": {
+      var pts = node.points_px.map(function (q) {
+        return f2(q[0]) + "," + f2(q[1]);
+      }).join(" ");
+      return '<polygon data-role="' + role + '" points="' + pts +
+        '" fill="' + (node.fill || "none") + '" stroke="' +
+        (node.stroke || "none") + '" stroke-width="' +
+        (node.stroke_width || 1) + '"/>';
+    }
+    case "text": {
+      var family = node.style === "dvb" ? "DejaVu Sans" : "Noto Sans";
+      var italic = node.style === "i" ? ' font-style="italic"' : "";
+      return '<text data-role="' + role + '" x="' + f2(node.x_px) +
+        '" y="' + f2(node.y_px) + '" font-family="' + family +
+        '" font-size="' + node.size_px + '" font-weight="' +
+        (FONT_WEIGHT[node.style] || 400) + '"' + italic + ' fill="' +
+        node.color + '" text-anchor="' + node.anchor +
+        '" dominant-baseline="hanging">' + esc(node.text) + "</text>";
+    }
+    case "icon": {
+      var inner = iconInner(node.icon, node.color);
+      return '<g data-role="' + role + '" transform="translate(' +
+        f2(x) + " " + f2(y) + ") scale(" + (w / 100).toFixed(6) + " " +
+        (h / 100).toFixed(6) + ')">' + inner + "</g>";
+    }
+    default:
+      return "";
+  }
+}
+
+function treeSvg(tree, cssWidth) {
+  var wPx = tree.taille_px ? tree.taille_px[0] : tree.w_px;
+  var hPx = tree.taille_px ? tree.taille_px[1] : tree.h_px;
+  var nodes = tree.nodes || tree.noeuds || [];
+  var style = cssWidth
+    ? ' style="width:' + cssWidth + 'px;height:auto;display:block"' : "";
+  var label = tree.id == null ? "" : tree.id;
+  var body = nodes.map(nodeSvg).join("\n");
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' +
+    wPx + " " + hPx + '" width="' + wPx + '" height="' + hPx + '"' +
+    style + ' role="img" aria-label="' + esc(label) + '">' + body +
+    "</svg>";
+}
+
+/* ------------------------------------------------------------------ */
+/* Validation : le manifeste et la face doivent rester fidèles à la    */
+/* source. Rejette notamment les mutations connues.                   */
+/* ------------------------------------------------------------------ */
+function stableStringify(v) {
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) {
+    return "[" + v.map(stableStringify).join(",") + "]";
+  }
+  var keys = Object.keys(v).sort();
+  return "{" + keys.map(function (k) {
+    return JSON.stringify(k) + ":" + stableStringify(v[k]);
+  }).join(",") + "}";
+}
+
+function validateManifest(card, man, tree) {
+  var errors = [];
+  var expected = buildManifest(card);
+  if (stableStringify(man) !== stableStringify(expected)) {
+    errors.push("manifeste différent de la source");
+  }
+  var nodes = (tree && (tree.nodes || tree.noeuds)) || [];
+  var texts = nodes.filter(function (n) { return n.kind === "text"; })
+    .map(function (n) { return n.text; });
+  var joined = texts.join(" ");
+  if (/\bObligatoire\b/.test(joined)) {
+    errors.push("mot Obligatoire sur la face");
+  }
+  nodes.forEach(function (node) {
+    ["compteur_questions", "statut_face", "bouton_face",
+     "interface_face"].forEach(function (bad) {
+      if (node.role.indexOf(bad) !== -1) {
+        errors.push("élément d'interface sur la face : " + node.role);
+      }
+    });
+  });
+  if (card.forme === "type") {
+    var stats = card.stats_depart || {};
+    CARAC_NAMES.forEach(function (name) {
+      if (!Object.prototype.hasOwnProperty.call(stats, name) &&
+          man && man.face && man.face.stats_presentes &&
+          man.face.stats_presentes[name] === 0) {
+        errors.push("stat absente transformée en zéro : " + name);
+      }
+    });
+  }
+  if (card.badge_creux && man && man.face && !man.face.badge_creux) {
+    errors.push("badge creux transformé en carré plein");
+  }
+  if (!expected.face.maturation) {
+    if (man && man.face && man.face.maturation) {
+      errors.push("maturation réactivée alors que le manifeste dit false");
+    }
+    var hasZone = nodes.some(function (n) {
+      return n.role === "zone_maturation" ||
+        n.role === "maturation_sablier";
+    });
+    if (hasZone) {
+      errors.push("zone de maturation sur la face alors que le " +
+        "manifeste dit false");
+    }
+  }
+  return errors;
+}
+
+return {
+  parseNote: parseNote,
+  buildManifest: buildManifest,
+  buildTree: buildTree,
+  treeSvg: treeSvg,
+  validateManifest: validateManifest,
+  parseDeblocage: parseDeblocage,
+  openQuestions: openQuestions,
+  CHANTIERS: CHANTIERS,
+  FORMES: FORMES,
+  CHANTIER_COLORS: CHANTIER_COLORS,
+  CARAC_NAMES: CARAC_NAMES,
+  CARAC_COLORS: CARAC_COLORS,
+  textWidth: textWidth,
+  iconInner: iconInner
+};
+})();
+
+
+/*
+ * Card Maker, coquille plugin Obsidian (interface seulement).
+ *
+ * Integration du moteur de rendu (choix documente) :
+ *   Ce fichier suppose un objet Core qui fournit au minimum
+ *     Core.buildTree(card)  -> arbre de boites semantique
+ *     Core.treeSvg(tree)    -> chaine SVG de la face de la carte
+ *   La ligne marquee PLACEHOLDER ci-dessous est le seul point de liaison.
+ *   L'integrateur la remplace par concatenation : le contenu de core.js
+ *   (qui definit ou exporte Core) est place avant ce fichier dans main.js,
+ *   puis la ligne placeholder est retiree. Le main.js final se termine par
+ *     module.exports = createPlugin(Core);
+ *   En developpement, createPlugin(Core, obsidianModule) accepte aussi un
+ *   Core et un module obsidian injectes, ce qui rend la logique testable
+ *   hors Obsidian. Sans injection, le Core du placeholder est utilise.
+ *
+ * Objet card passe a Core.buildTree : il porte des alias pour rester
+ * compatible avec le moteur, soit id, titre et title, statut et status,
+ * set, forme, chantier, age, points_action, cout, tag, deblocage,
+ * choix_chantier, texte et text, saveur et flavor, questionsOuvertes,
+ * frontmatter (objet brut), data (meme objet), body, sections, path.
+ *
+ * Garanties de cette coquille :
+ *   - aucun statut et aucun bouton dessine sur la face rendue par Core ;
+ *     les compteurs et metadonnees vivent hors face ;
+ *   - approbation possible seulement depuis la fiche complete ;
+ *   - toute écriture passe par un diff affiche et une confirmation ;
+ *   - empreinte SHA-256 du contenu lu, reverifiee avant écriture ;
+ *     en cas de conflit, rien n'est écrit et le brouillon est conserve ;
+ *   - écriture chirurgicale : seuls les champs modifies changent,
+ *     l'attribution existante n'est jamais reécrite, on ajoute seulement ;
+ *   - écriture désactivée par défaut dans les réglages.
+ */
+
+
+const VIEW_TYPE = "card-maker-view";
+
+const DEFAULT_SETTINGS = {
+  cardsFolder: "Cartes",
+  writeEnabled: false,
+  mode: "X01", // "X01" grandes zones tactiles, "X06" formulaires d'abord
+};
+
+// ---------------------------------------------------------------------------
+// Utilitaires purs (testables hors Obsidian)
+// ---------------------------------------------------------------------------
+
+function asArray(value) {
+  if (value === null || value === undefined || value === "") return [];
+  return Array.isArray(value) ? value.slice() : [value];
+}
+
+function asText(value) {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.map(asText).filter(Boolean).join(", ");
+  return String(value).trim();
+}
+
+function firstText(obj, keys) {
+  for (const key of keys) {
+    if (obj && obj[key] !== undefined && obj[key] !== null && asText(obj[key]) !== "") {
+      return asText(obj[key]);
+    }
+  }
+  return "";
+}
+
+function normalizeKey(key) {
+  return String(key || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function escapeHtml(value) {
+  return String(value === null || value === undefined ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Le SVG vient du moteur local de confiance. On retire quand meme tout
+// script ou gestionnaire d'evenement, par defense en profondeur.
+function sanitizeSvg(svg) {
+  return String(svg || "")
+    .replace(/<script[\s\S]*?<\/script\s*>/gi, "")
+    .replace(/\son\w+\s*=\s*"[^"]*"/gi, "")
+    .replace(/\son\w+\s*=\s*'[^']*'/gi, "")
+    .replace(/javascript:/gi, "");
+}
+
+async function sha256Hex(text) {
+  const data = new TextEncoder().encode(String(text));
+  if (typeof crypto !== "undefined" && crypto.subtle && crypto.subtle.digest) {
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  // Repli Node, utile pour les tests hors Obsidian.
+  const nodeCrypto = require("crypto");
+  return nodeCrypto.createHash("sha256").update(String(text), "utf8").digest("hex");
+}
+
+// ---------------------------------------------------------------------------
+// Lecture d'une note carte : frontmatter YAML simple et sections markdown.
+// Le parseur couvre le sous-ensemble utile ici : scalaires, listes en ligne
+// [a, b], listes en bloc "- item", et listes de petits objets "- cle: valeur".
+// Tout le reste est conserve tel quel dans le contenu brut, jamais reformate.
+// ---------------------------------------------------------------------------
+
+function parseScalar(raw) {
+  const value = String(raw).trim();
+  if (value === "") return "";
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    return value.slice(1, -1);
+  }
+  if (value.startsWith("[") && value.endsWith("]")) {
+    const inner = value.slice(1, -1).trim();
+    if (!inner) return [];
+    return inner.split(",").map((part) => parseScalar(part));
+  }
+  if (/^(true|false)$/i.test(value)) return value.toLowerCase() === "true";
+  if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value);
+  return value;
+}
+
+function splitFrontmatter(content) {
+  const text = String(content || "");
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/);
+  if (!match) return { frontmatterRaw: "", body: text, hasFrontmatter: false };
+  return {
+    frontmatterRaw: match[1],
+    body: text.slice(match[0].length),
+    hasFrontmatter: true,
+  };
+}
+
+function parseFrontmatter(raw) {
+  const data = {};
+  const lines = String(raw || "").split(/\r?\n/);
+  let currentKey = null;
+  let currentItem = null;
+  for (const line of lines) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const itemMatch = line.match(/^(\s*)-\s+(.*)$/);
+    if (itemMatch && currentKey) {
+      if (!Array.isArray(data[currentKey])) data[currentKey] = [];
+      const rest = itemMatch[2];
+      const kv = rest.match(/^([^:\s][^:]*):\s*(.*)$/);
+      if (kv) {
+        currentItem = {};
+        currentItem[kv[1].trim()] = parseScalar(kv[2]);
+        data[currentKey].push(currentItem);
+      } else {
+        currentItem = null;
+        data[currentKey].push(parseScalar(rest));
+      }
+      continue;
+    }
+    const nestedMatch = line.match(/^\s+([^:\s][^:]*):\s*(.*)$/);
+    if (nestedMatch && currentItem) {
+      currentItem[nestedMatch[1].trim()] = parseScalar(nestedMatch[2]);
+      continue;
+    }
+    const keyMatch = line.match(/^([^:\s][^:]*):\s*(.*)$/);
+    if (keyMatch) {
+      currentKey = keyMatch[1].trim();
+      currentItem = null;
+      const value = keyMatch[2];
+      data[currentKey] = value.trim() === "" ? "" : parseScalar(value);
+    }
+  }
+  return data;
+}
+
+function splitSections(body) {
+  const sections = [];
+  const lines = String(body || "").split(/\r?\n/);
+  let current = { heading: "", level: 0, lines: [] };
+  sections.push(current);
+  for (const line of lines) {
+    const match = line.match(/^(#{1,6})\s+(.*)$/);
+    if (match) {
+      current = { heading: match[2].trim(), level: match[1].length, lines: [] };
+      sections.push(current);
+    } else {
+      current.lines.push(line);
+    }
+  }
+  return sections.map((section) => ({
+    heading: section.heading,
+    level: section.level,
+    text: section.lines.join("\n").replace(/^\n+|\n+$/g, ""),
+  }));
+}
+
+function findSection(sections, names) {
+  const wanted = names.map(normalizeKey);
+  return sections.find((section) => wanted.includes(normalizeKey(section.heading))) || null;
+}
+
+const TEXT_HEADINGS = ["Texte", "Text", "Effet", "Effect", "Description"];
+const FLAVOR_HEADINGS = ["Saveur", "Flavor", "Flavour", "Citation"];
+const DECISION_HEADINGS = ["Décisions", "Decisions", "Decision", "Historique"];
+const QUESTION_HEADINGS = ["Questions", "Questions ouvertes", "Open questions"];
+
+function questionText(item) {
+  if (item === null || item === undefined) return "";
+  if (typeof item === "object") {
+    return firstText(item, ["texte", "text", "question", "libelle", "label", "titre", "title"]);
+  }
+  return asText(item);
+}
+
+function extractOpenQuestions(frontmatter, sections) {
+  const questions = [];
+  const seen = new Set();
+  const add = (item, source) => {
+    const text = questionText(item);
+    if (!text) return;
+    const key = normalizeKey(text);
+    if (seen.has(key)) return;
+    seen.add(key);
+    const attribution =
+      item && typeof item === "object"
+        ? firstText(item, ["attribution", "auteur", "author", "par", "by"])
+        : "";
+    questions.push({ texte: text, attribution, source });
+  };
+  for (const key of ["questions_ouvertes", "open_questions", "questions"]) {
+    for (const item of asArray(frontmatter[key])) add(item, "frontmatter");
+  }
+  const section = findSection(sections, QUESTION_HEADINGS);
+  if (section) {
+    for (const line of section.text.split(/\r?\n/)) {
+      const open = line.match(/^\s*-\s*\[\s\]\s*(.+)$/);
+      if (open) {
+        add(open[1], "body");
+        continue;
+      }
+      if (/^\s*-\s*\[[xX]\]/.test(line)) continue; // question fermee
+      const plain = line.match(/^\s*-\s+(.+)$/);
+      if (plain && !section.text.includes("[ ]")) add(plain[1], "body");
+    }
+  }
+  return questions;
+}
+
+function parseCardContent(path, content) {
+  const { frontmatterRaw, body, hasFrontmatter } = splitFrontmatter(content);
+  const frontmatter = parseFrontmatter(frontmatterRaw);
+  const sections = splitSections(body);
+  const textSection = findSection(sections, TEXT_HEADINGS);
+  const flavorSection = findSection(sections, FLAVOR_HEADINGS);
+  let texte = textSection ? textSection.text : firstText(frontmatter, ["texte", "text", "effet"]);
+  if (!texte && !textSection) {
+    const intro = sections.find((section) => section.level === 0);
+    texte = intro ? intro.text : "";
+  }
+  const saveur = flavorSection
+    ? flavorSection.text
+    : firstText(frontmatter, ["saveur", "flavor", "flavour"]);
+  const titre = firstText(frontmatter, ["titre", "title", "nom", "name"]);
+  const statut = firstText(frontmatter, ["statut", "status", "etat"]);
+  const questionsOuvertes = extractOpenQuestions(frontmatter, sections);
+  const card = {
+    path,
+    id: firstText(frontmatter, ["id", "code", "ref"]),
+    titre,
+    title: titre,
+    statut,
+    status: statut,
+    set: firstText(frontmatter, ["set", "collection", "serie"]),
+    forme: firstText(frontmatter, ["forme", "shape", "type", "format"]),
+    chantier: firstText(frontmatter, ["chantier", "site", "atelier", "workshop"]),
+    age: firstText(frontmatter, ["age", "âge", "tranche_age"]),
+    points_action: frontmatter.points_action,
+    cout: frontmatter.cout !== undefined ? frontmatter.cout : frontmatter["coût"],
+    tag: frontmatter.tag !== undefined ? frontmatter.tag : frontmatter.tags,
+    deblocage: firstText(frontmatter, ["deblocage", "déblocage", "unlock", "condition"]),
+    choix_chantier: asArray(frontmatter.choix_chantier),
+    texte,
+    text: texte,
+    saveur,
+    flavor: saveur,
+    questionsOuvertes,
+    openQuestions: questionsOuvertes,
+    frontmatter,
+    data: frontmatter,
+    body,
+    sections,
+    hasFrontmatter,
+    rawContent: String(content || ""),
+  };
+  if (typeof Core !== "undefined" && Core && Core.parseNote) {
+    try {
+      const parsed = Core.parseNote(String(content || ""));
+      const keep = { path: card.path, titre: card.titre, title: card.title,
+        statut: card.statut, status: card.status, texte: card.texte,
+        text: card.text, saveur: card.saveur, flavor: card.flavor,
+        questionsOuvertes: card.questionsOuvertes,
+        openQuestions: card.openQuestions, frontmatter: card.frontmatter,
+        data: card.data, body: card.body, sections: card.sections,
+        hasFrontmatter: card.hasFrontmatter, rawContent: card.rawContent,
+        chantier: card.chantier };
+      Object.assign(card, parsed, keep);
+      card.nom = parsed.nom || card.titre;
+      card.titre = card.nom; card.title = card.nom;
+      if (!card.texte && parsed._texte) { card.texte = parsed._texte; card.text = parsed._texte; }
+      if (!card.saveur && parsed._saveur) { card.saveur = parsed._saveur; card.flavor = parsed._saveur; }
+    } catch (e) { card.coreParseError = String(e && e.message || e); }
+  }
+  return card;
+}
+
+// ---------------------------------------------------------------------------
+// Filtres et recherche (purs)
+// ---------------------------------------------------------------------------
+
+const FILTER_FIELDS = [
+  { key: "set", label: "Set" },
+  { key: "statut", label: "Statut" },
+  { key: "forme", label: "Forme" },
+  { key: "chantier", label: "Chantier" },
+  { key: "age", label: "Âge" },
+];
+
+function emptyFilters() {
+  return { set: "", statut: "", forme: "", chantier: "", age: "", questions: "", search: "" };
+}
+
+function filterOptions(cards, key) {
+  const values = new Set();
+  for (const card of cards) {
+    const value = asText(card[key]);
+    if (value) values.add(value);
+  }
+  return Array.from(values).sort((a, b) => a.localeCompare(b, "fr"));
+}
+
+function applyFilters(cards, filters) {
+  const f = Object.assign(emptyFilters(), filters || {});
+  const needle = normalizeKey(f.search);
+  return cards.filter((card) => {
+    for (const field of FILTER_FIELDS) {
+      if (f[field.key] && asText(card[field.key]) !== f[field.key]) return false;
+    }
+    if (f.questions === "avec" && card.questionsOuvertes.length === 0) return false;
+    if (f.questions === "sans" && card.questionsOuvertes.length > 0) return false;
+    if (needle) {
+      const haystack = normalizeKey(card.titre + " " + card.id);
+      if (!haystack.includes(needle)) return false;
+    }
+    return true;
+  });
+}
+
+function counters(cards) {
+  return {
+    total: cards.length,
+    questions: cards.reduce((sum, card) => sum + card.questionsOuvertes.length, 0),
+    avecQuestions: cards.filter((card) => card.questionsOuvertes.length > 0).length,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Écriture chirurgicale : on ne touche que les lignes des champs modifies
+// et le corps des sections modifiees. Tout le reste, attribution comprise,
+// est recopie a l'identique.
+// ---------------------------------------------------------------------------
+
+function yamlScalar(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  const text = String(value);
+  if (text === "") return '""';
+  if (/[:#\[\]{},&*!|>'"%@`]/.test(text) || /^\s|\s$/.test(text) || /^-/.test(text)) {
+    return '"' + text.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+  }
+  return text;
+}
+
+function yamlLinesFor(key, value) {
+  if (Array.isArray(value)) {
+    if (value.length === 0) return [key + ": []"];
+    return [key + ":"].concat(value.map((item) => "  - " + yamlScalar(questionText(item) || item)));
+  }
+  return [key + ": " + yamlScalar(value)];
+}
+
+// Remplace (ou ajoute) une cle de frontmatter, en retirant ses anciennes
+// lignes de liste en bloc. Les autres cles ne bougent pas.
+function setFrontmatterKey(content, key, value) {
+  const text = String(content);
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/);
+  const newLines = yamlLinesFor(key, value);
+  if (!match) {
+    return "---\n" + newLines.join("\n") + "\n---\n\n" + text.replace(/^\n+/, "");
+  }
+  const lines = match[1].split(/\r?\n/);
+  const out = [];
+  let replaced = false;
+  let skipping = false;
+  for (const line of lines) {
+    const keyMatch = line.match(/^([^:\s][^:]*):/);
+    if (keyMatch && keyMatch[1].trim() === key) {
+      if (!replaced) {
+        out.push.apply(out, newLines);
+        replaced = true;
+      }
+      skipping = true;
+      continue;
+    }
+    if (skipping) {
+      if (/^\s+/.test(line) || /^\s*-\s/.test(line)) continue;
+      skipping = false;
+    }
+    out.push(line);
+  }
+  if (!replaced) out.push.apply(out, newLines);
+  const rest = text.slice(match[0].length);
+  return "---\n" + out.join("\n") + "\n---\n" + rest;
+}
+
+// Remplace le corps d'une section titree, en gardant le titre et tout le
+// reste du document. Cree la section a la fin si elle est absente.
+function setSectionText(content, headings, newText, defaultHeading) {
+  const lines = String(content).split(/\r?\n/);
+  const wanted = headings.map(normalizeKey);
+  let start = -1;
+  let end = lines.length;
+  let level = 2;
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(/^(#{1,6})\s+(.*)$/);
+    if (!match) continue;
+    if (start === -1 && wanted.includes(normalizeKey(match[2]))) {
+      start = i;
+      level = match[1].length;
+    } else if (start !== -1 && match[1].length <= level) {
+      end = i;
+      break;
+    }
+  }
+  const bodyLines = String(newText || "").replace(/\r\n/g, "\n").split("\n");
+  if (start === -1) {
+    const base = String(content).replace(/\s+$/, "");
+    return base + "\n\n## " + defaultHeading + "\n\n" + bodyLines.join("\n") + "\n";
+  }
+  const before = lines.slice(0, start + 1);
+  const after = lines.slice(end);
+  const middle = [""].concat(bodyLines, [""]);
+  return before.concat(middle, after).join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+// Ajoute une ligne a la section Decisions, sans jamais reecrire les
+// lignes existantes (attribution preservee).
+function appendDecision(content, line) {
+  const lines = String(content).split(/\r?\n/);
+  const wanted = DECISION_HEADINGS.map(normalizeKey);
+  let start = -1;
+  let end = lines.length;
+  let level = 2;
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(/^(#{1,6})\s+(.*)$/);
+    if (!match) continue;
+    if (start === -1 && wanted.includes(normalizeKey(match[2]))) {
+      start = i;
+      level = match[1].length;
+    } else if (start !== -1 && match[1].length <= level) {
+      end = i;
+      break;
+    }
+  }
+  if (start === -1) {
+    const base = String(content).replace(/\s+$/, "");
+    return base + "\n\n## Décisions\n\n" + line + "\n";
+  }
+  let insertAt = end;
+  while (insertAt > start + 1 && lines[insertAt - 1].trim() === "") insertAt--;
+  const out = lines.slice(0, insertAt).concat([line], lines.slice(insertAt));
+  return out.join("\n");
+}
+
+// Ferme une question seulement sur demande explicite : case cochee dans
+// le corps, ou retrait de l'item dans la liste frontmatter concernee.
+function closeQuestion(content, card, question) {
+  let text = String(content);
+  const escaped = question.texte.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const checkbox = new RegExp("^(\\s*-\\s*)\\[\\s\\](\\s*" + escaped + "\\s*)$", "m");
+  if (checkbox.test(text)) {
+    return text.replace(checkbox, "$1[x]$2");
+  }
+  for (const key of ["questions_ouvertes", "open_questions", "questions"]) {
+    const items = asArray(card.frontmatter[key]);
+    if (items.some((item) => normalizeKey(questionText(item)) === normalizeKey(question.texte))) {
+      const remaining = items
+        .filter((item) => normalizeKey(questionText(item)) !== normalizeKey(question.texte))
+        .map((item) => questionText(item) || item);
+      text = setFrontmatterKey(text, key, remaining);
+      break;
+    }
+  }
+  return text;
+}
+
+/*
+ * Construit le nouveau contenu a partir des modifications demandees.
+ * edits : { statut, points_action, cout, age, tag, deblocage,
+ *           choix_chantier (tableau), titre, texte, saveur,
+ *           reponse: { question, texte, attribution, fermer } }
+ * Seules les cles presentes dans edits sont touchees.
+ */
+function buildUpdatedContent(card, edits) {
+  let content = card.rawContent;
+  const scalarKeys = ["titre", "statut", "points_action", "cout", "age", "tag", "deblocage"];
+  for (const key of scalarKeys) {
+    if (edits[key] === undefined) continue;
+    let value = edits[key];
+    // Preserver le type d'origine pour tag : liste reste liste.
+    if (key === "tag" && Array.isArray(card.tag)) {
+      value = asText(value)
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean);
+    }
+    if ((key === "points_action" || key === "cout") && value !== "" && !Number.isNaN(Number(value))) {
+      value = Number(value);
+    }
+    content = setFrontmatterKey(content, key, value);
+  }
+  if (edits.choix_chantier !== undefined) {
+    content = setFrontmatterKey(content, "choix_chantier", asArray(edits.choix_chantier));
+  }
+  if (edits.texte !== undefined) {
+    content = setSectionText(content, TEXT_HEADINGS, edits.texte, "Texte");
+  }
+  if (edits.saveur !== undefined) {
+    content = setSectionText(content, FLAVOR_HEADINGS, edits.saveur, "Saveur");
+  }
+  if (edits.reponse && asText(edits.reponse.texte)) {
+    const reponse = edits.reponse;
+    const date = new Date().toISOString().slice(0, 10);
+    const questionPart = reponse.question ? " à « " + reponse.question + " »" : "";
+    const line =
+      "- " + date + " Réponse" + questionPart +
+      " (attribution : " + asText(reponse.attribution) + ") : " +
+      asText(reponse.texte).replace(/\s*\n\s*/g, " ");
+    content = appendDecision(content, line);
+    if (reponse.fermer && reponse.question) {
+      const fresh = parseCardContent(card.path, content);
+      content = closeQuestion(content, fresh, { texte: reponse.question });
+    }
+  }
+  return content;
+}
+
+// ---------------------------------------------------------------------------
+// Diff ligne a ligne (LCS), affiche avant toute écriture.
+// ---------------------------------------------------------------------------
+
+function diffLines(before, after) {
+  const a = String(before).split(/\r?\n/);
+  const b = String(after).split(/\r?\n/);
+  if (a.length > 1500 || b.length > 1500) {
+    return [{ type: "info", text: "Diff trop grand pour être affiché ligne à ligne." }];
+  }
+  const dp = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const rows = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      rows.push({ type: "same", text: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      rows.push({ type: "del", text: a[i] });
+      i++;
+    } else {
+      rows.push({ type: "add", text: b[j] });
+      j++;
+    }
+  }
+  while (i < a.length) rows.push({ type: "del", text: a[i++] });
+  while (j < b.length) rows.push({ type: "add", text: b[j++] });
+  // Ne garder que les changements et deux lignes de contexte autour.
+  const keep = new Set();
+  rows.forEach((row, index) => {
+    if (row.type !== "same") {
+      for (let k = Math.max(0, index - 2); k <= Math.min(rows.length - 1, index + 2); k++) {
+        keep.add(k);
+      }
+    }
+  });
+  const out = [];
+  let skipped = false;
+  rows.forEach((row, index) => {
+    if (keep.has(index)) {
+      if (skipped) out.push({ type: "info", text: "…" });
+      skipped = false;
+      out.push(row);
+    } else {
+      skipped = true;
+    }
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Planche HTML d'export : meme arbre, meme SVG que la fiche.
+// ---------------------------------------------------------------------------
+
+function buildSheetHtml(core, cards, title) {
+  const faces = cards
+    .map((card) => {
+      let svg = "";
+      try {
+        svg = sanitizeSvg(core.treeSvg(core.buildTree(card)));
+      } catch (error) {
+        svg = "<p>Erreur de rendu : " + escapeHtml(error && error.message) + "</p>";
+      }
+      return (
+        '<figure class="cm-sheet-card"><div class="cm-sheet-face">' + svg + "</div>" +
+        "<figcaption>" + escapeHtml(card.id) +
+        (card.id && card.titre ? " · " : "") + escapeHtml(card.titre) +
+        "</figcaption></figure>"
+      );
+    })
+    .join("\n");
+  return [
+    "<!DOCTYPE html>",
+    '<html lang="fr"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    "<title>" + escapeHtml(title) + "</title>",
+    "<style>",
+    "*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:12mm;color:#111}",
+    "h1{font-size:16pt;margin:0 0 6mm}.cm-sheet-grid{display:grid;",
+    "grid-template-columns:repeat(auto-fill,minmax(58mm,1fr));gap:6mm}",
+    ".cm-sheet-card{margin:0;break-inside:avoid}.cm-sheet-face svg{width:100%;height:auto;display:block}",
+    "figcaption{font-size:9pt;color:#444;margin-top:2mm;text-align:center}",
+    ".cm-sheet-note{font-size:9pt;color:#555;margin-top:8mm}",
+    "@page{margin:10mm}@media print{body{margin:0}}",
+    "</style></head><body>",
+    "<h1>" + escapeHtml(title) + "</h1>",
+    '<div class="cm-sheet-grid">',
+    faces,
+    "</div>",
+    '<p class="cm-sheet-note">Planche générée depuis le même arbre que la fiche. ' +
+      "Vérifier l'échelle réelle et les marges de l'imprimante avant tout tirage définitif : " +
+      "ce fichier ne garantit ni le fond perdu ni la taille physique exacte.</p>",
+    "</body></html>",
+  ].join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Fabrique du plugin. Core et le module obsidian sont injectables pour les
+// tests ; en production, Core vient du placeholder et obsidian du require.
+// ---------------------------------------------------------------------------
+
+function createPlugin(CoreInput, obsidianInput) {
+  const core = CoreInput || Core;
+  if (!core || typeof core.buildTree !== "function" || typeof core.treeSvg !== "function") {
+    throw new Error("Card Maker : Core doit fournir buildTree(card) et treeSvg(tree).");
+  }
+  const obsidian = obsidianInput || require("obsidian");
+  const { Plugin, ItemView, PluginSettingTab, Setting, Notice } = obsidian;
+
+  function h(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function button(className, label, onClick) {
+    const node = h("button", "cm-btn " + (className || ""), label);
+    node.type = "button";
+    node.addEventListener("click", onClick);
+    return node;
+  }
+
+  class CardMakerView extends ItemView {
+    constructor(leaf, plugin) {
+      super(leaf);
+      this.plugin = plugin;
+      this.cards = [];
+      this.filters = emptyFilters();
+      this.selectedPath = null;
+      this.editing = false;
+      this.focusField = null;
+      this.gridScroll = 0;
+      this.pendingWrite = null; // { path, baseHash, baseContent, newContent, label }
+      this.pendingApproval = false;
+      this.conflict = null; // { path, draftContent, message }
+      this.loading = false;
+    }
+
+    getViewType() {
+      return VIEW_TYPE;
+    }
+
+    getDisplayText() {
+      return "Card Maker";
+    }
+
+    getIcon() {
+      return "layers";
+    }
+
+    async onOpen() {
+      this.contentEl.classList.add("cm-view");
+      await this.reload();
+    }
+
+    async onClose() {
+      this.contentEl.empty && this.contentEl.empty();
+    }
+
+    get mode() {
+      return this.plugin.settings.mode === "X06" ? "X06" : "X01";
+    }
+
+    selectedCard() {
+      return this.cards.find((card) => card.path === this.selectedPath) || null;
+    }
+
+    filteredCards() {
+      return applyFilters(this.cards, this.filters);
+    }
+
+    async reload(keepSelection) {
+      this.loading = true;
+      this.render();
+      try {
+        this.cards = await this.plugin.loadCards();
+        if (!keepSelection) {
+          // La selection survit au rechargement si la carte existe encore.
+          if (this.selectedPath && !this.selectedCard()) this.selectedPath = null;
+        }
+      } catch (error) {
+        new Notice("Card Maker : lecture impossible. " + (error && error.message));
+      }
+      this.loading = false;
+      this.render();
+    }
+
+    // -- Rendu de la face : Core seulement, aucun statut, aucun bouton. --
+    renderFace(card, withZones) {
+      const wrap = h("div", "cm-face-wrap");
+      const face = h("div", "cm-face");
+      try {
+        face.innerHTML = sanitizeSvg(core.treeSvg(core.buildTree(card)));
+      } catch (error) {
+        face.appendChild(
+          h("div", "cm-face-error", "Erreur de rendu : " + (error && error.message))
+        );
+      }
+      wrap.appendChild(face);
+      if (withZones && this.mode === "X01") {
+        // Mode X01 : trois grandes zones sans ambiguïté seulement.
+        const zones = [
+          { field: "titre", label: "Modifier le titre", className: "cm-zone-titre" },
+          { field: "texte", label: "Modifier le texte", className: "cm-zone-texte" },
+          { field: "saveur", label: "Modifier la saveur", className: "cm-zone-saveur" },
+        ];
+        for (const zone of zones) {
+          const node = h("button", "cm-zone " + zone.className);
+          node.type = "button";
+          node.setAttribute("aria-label", zone.label);
+          node.dataset.label = zone.label;
+          node.addEventListener("click", () => this.openEdit(zone.field));
+          wrap.appendChild(node);
+        }
+      }
+      return wrap;
+    }
+
+    render() {
+      const root = this.contentEl;
+      root.innerHTML = "";
+      const shell = h("div", "cm-shell");
+      root.appendChild(shell);
+      if (this.loading) {
+        shell.appendChild(h("div", "cm-empty", "Lecture des cartes…"));
+        return;
+      }
+      const card = this.selectedCard();
+      if (card) this.renderDetail(shell, card);
+      else this.renderGrid(shell);
+      if (this.pendingApproval && card) this.renderApprovalConfirm(shell, card);
+      if (this.pendingWrite) this.renderDiffConfirm(shell);
+      if (this.conflict) this.renderConflict(shell);
+    }
+
+    renderHeader(shell, title, subtitle) {
+      const header = h("header", "cm-header");
+      const titles = h("div", "cm-header-titles");
+      titles.appendChild(h("div", "cm-header-title", title));
+      if (subtitle) titles.appendChild(h("div", "cm-header-subtitle", subtitle));
+      header.appendChild(titles);
+      const modeSelect = h("select", "cm-mode-select");
+      modeSelect.setAttribute("aria-label", "Mode d'édition");
+      for (const [value, label] of [["X01", "X01 zones"], ["X06", "X06 formulaire"]]) {
+        const option = h("option", "", label);
+        option.value = value;
+        option.selected = this.mode === value;
+        modeSelect.appendChild(option);
+      }
+      modeSelect.addEventListener("change", async () => {
+        this.plugin.settings.mode = modeSelect.value;
+        await this.plugin.saveSettings();
+        this.editing = this.mode === "X06" && !!this.selectedPath;
+        this.render();
+      });
+      header.appendChild(modeSelect);
+      header.appendChild(button("cm-btn-ghost cm-btn-icon", "↻", () => this.reload(true)));
+      shell.appendChild(header);
+      return header;
+    }
+
+    renderGrid(shell) {
+      const filtered = this.filteredCards();
+      const counts = counters(filtered);
+      const all = counters(this.cards);
+      this.renderHeader(
+        shell,
+        "Cartes",
+        counts.total + " sur " + all.total + " cartes · " +
+          counts.questions + " question" + (counts.questions > 1 ? "s" : "") + " ouverte" +
+          (counts.questions > 1 ? "s" : "")
+      );
+
+      const toolbar = h("div", "cm-toolbar");
+      const search = h("input", "cm-search");
+      search.type = "search";
+      search.placeholder = "Rechercher un titre ou un id";
+      search.value = this.filters.search;
+      search.setAttribute("aria-label", "Recherche par titre ou id");
+      search.addEventListener("input", () => {
+        this.filters.search = search.value;
+        this.renderGridBody();
+      });
+      toolbar.appendChild(search);
+
+      const filterRow = h("div", "cm-filters");
+      for (const field of FILTER_FIELDS) {
+        const select = h("select", "cm-filter");
+        select.setAttribute("aria-label", field.label);
+        const empty = h("option", "", field.label + " : tous");
+        empty.value = "";
+        select.appendChild(empty);
+        for (const value of filterOptions(this.cards, field.key)) {
+          const option = h("option", "", value);
+          option.value = value;
+          option.selected = this.filters[field.key] === value;
+          select.appendChild(option);
+        }
+        select.addEventListener("change", () => {
+          this.filters[field.key] = select.value;
+          this.render();
+        });
+        filterRow.appendChild(select);
+      }
+      const questionSelect = h("select", "cm-filter");
+      questionSelect.setAttribute("aria-label", "Questions ouvertes");
+      for (const [value, label] of [
+        ["", "Questions : toutes"],
+        ["avec", "Avec questions ouvertes"],
+        ["sans", "Sans question ouverte"],
+      ]) {
+        const option = h("option", "", label);
+        option.value = value;
+        option.selected = this.filters.questions === value;
+        questionSelect.appendChild(option);
+      }
+      questionSelect.addEventListener("change", () => {
+        this.filters.questions = questionSelect.value;
+        this.render();
+      });
+      filterRow.appendChild(questionSelect);
+      toolbar.appendChild(filterRow);
+      shell.appendChild(toolbar);
+
+      const body = h("div", "cm-grid-body");
+      body.id = "cm-grid-body";
+      shell.appendChild(body);
+      this.fillGridBody(body);
+
+      const dock = h("nav", "cm-dock");
+      dock.appendChild(
+        button("", "Réinitialiser les filtres", () => {
+          this.filters = emptyFilters();
+          this.render();
+        })
+      );
+      dock.appendChild(
+        button("cm-btn-primary", "Exporter la planche", () => {
+          this.plugin.exportSheet(this.filteredCards());
+        })
+      );
+      shell.appendChild(dock);
+
+      if (this.gridScroll) {
+        requestAnimationFrame(() => {
+          this.contentEl.scrollTop = this.gridScroll;
+        });
+      }
+    }
+
+    renderGridBody() {
+      const body = this.contentEl.querySelector("#cm-grid-body");
+      if (body) this.fillGridBody(body);
+    }
+
+    fillGridBody(body) {
+      body.innerHTML = "";
+      const filtered = this.filteredCards();
+      if (this.cards.length === 0) {
+        body.appendChild(
+          h(
+            "div",
+            "cm-empty",
+            "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
+              " ». Vérifiez le dossier dans les réglages."
+          )
+        );
+        return;
+      }
+      if (filtered.length === 0) {
+        body.appendChild(h("div", "cm-empty", "Aucune carte ne correspond aux filtres."));
+        return;
+      }
+      const grid = h("div", "cm-grid");
+      for (const card of filtered) {
+        const item = h("div", "cm-grid-item");
+        item.setAttribute("role", "button");
+        item.tabIndex = 0;
+        item.setAttribute("aria-label", "Ouvrir " + (card.titre || card.id || card.path));
+        item.appendChild(this.renderFace(card, false));
+        // Legende hors face : id, titre, compteur de questions.
+        const caption = h("div", "cm-caption");
+        caption.appendChild(
+          h("span", "cm-caption-main", [card.id, card.titre].filter(Boolean).join(" · ") || card.path)
+        );
+        if (card.questionsOuvertes.length > 0) {
+          caption.appendChild(
+            h("span", "cm-badge", card.questionsOuvertes.length + " question" +
+              (card.questionsOuvertes.length > 1 ? "s" : ""))
+          );
+        }
+        item.appendChild(caption);
+        const open = () => this.openDetail(card.path);
+        item.addEventListener("click", open);
+        item.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            open();
+          }
+        });
+        grid.appendChild(item);
+      }
+      body.appendChild(grid);
+    }
+
+    openDetail(path) {
+      this.gridScroll = this.contentEl.scrollTop;
+      this.selectedPath = path;
+      this.editing = this.mode === "X06"; // X06 : formulaire d'abord.
+      this.focusField = null;
+      this.render();
+      this.contentEl.scrollTop = 0;
+    }
+
+    backToGrid() {
+      this.selectedPath = null;
+      this.editing = false;
+      this.pendingApproval = false;
+      this.render(); // filtres et position de grille restaures dans renderGrid
+    }
+
+    openEdit(field) {
+      this.editing = true;
+      this.focusField = field || null;
+      this.render();
+      if (field) {
+        requestAnimationFrame(() => {
+          const input = this.contentEl.querySelector('[data-field="' + field + '"]');
+          if (input) {
+            input.scrollIntoView({ block: "center" });
+            input.focus();
+          }
+        });
+      }
+    }
+
+    renderDetail(shell, card) {
+      const counts = counters([card]);
+      this.renderHeader(
+        shell,
+        card.titre || card.id || "Carte",
+        [card.id, card.statut].filter(Boolean).join(" · ") +
+          (counts.questions ? " · " + counts.questions + " question(s) ouverte(s)" : "")
+      );
+
+      const body = h("div", "cm-detail-body");
+      shell.appendChild(body);
+
+      if (!this.plugin.settings.writeEnabled) {
+        body.appendChild(
+          h(
+            "div",
+            "cm-banner",
+            "Écriture désactivée dans les réglages. Le brouillon et le diff restent " +
+              "possibles, rien ne sera écrit tant qu'elle n'est pas activée."
+          )
+        );
+      }
+
+      body.appendChild(this.renderFace(card, !this.editing));
+      if (this.mode === "X01" && !this.editing) {
+        body.appendChild(
+          h("div", "cm-hint", "Touchez le titre, le texte ou la saveur pour modifier ce champ.")
+        );
+      }
+
+      // Metadonnees et questions : toujours hors face.
+      const meta = h("dl", "cm-meta");
+      const rows = [
+        ["Statut", card.statut],
+        ["Set", card.set],
+        ["Forme", card.forme],
+        ["Chantier", card.chantier],
+        ["Âge", card.age],
+        ["Points d'action", asText(card.points_action)],
+        ["Coût", asText(card.cout)],
+        ["Tag", asText(card.tag)],
+        ["Déblocage", card.deblocage],
+        ["Choix de chantier", card.choix_chantier.map(asText).join(", ")],
+        ["Fichier", card.path],
+      ];
+      for (const [label, value] of rows) {
+        if (!value) continue;
+        meta.appendChild(h("dt", "", label));
+        meta.appendChild(h("dd", "", value));
+      }
+      body.appendChild(meta);
+
+      if (card.questionsOuvertes.length > 0) {
+        const box = h("section", "cm-questions");
+        box.appendChild(h("h3", "cm-section-title", "Questions ouvertes"));
+        const list = h("ul", "cm-question-list");
+        for (const question of card.questionsOuvertes) {
+          const item = h("li", "");
+          item.appendChild(h("span", "", question.texte));
+          if (question.attribution) {
+            item.appendChild(h("span", "cm-attribution", " (" + question.attribution + ")"));
+          }
+          list.appendChild(item);
+        }
+        box.appendChild(list);
+        body.appendChild(box);
+      }
+
+      if (this.editing) body.appendChild(this.renderForm(card));
+
+      const approved = /approuv|approved/i.test(card.statut || "");
+      const dock = h("nav", "cm-dock");
+      dock.appendChild(button("", "← Grille", () => this.backToGrid()));
+      if (this.editing) {
+        dock.appendChild(
+          button("", "Annuler", () => {
+            this.editing = false;
+            this.render();
+          })
+        );
+        dock.appendChild(
+          button("cm-btn-primary", "Voir le diff", () => this.submitForm(card))
+        );
+      } else {
+        dock.appendChild(button("", "Modifier", () => this.openEdit(null)));
+        const approve = button(
+          "cm-btn-primary",
+          approved ? "Déjà approuvée" : "Approuver",
+          () => {
+            if (approved) return;
+            this.pendingApproval = true;
+            this.render();
+          }
+        );
+        approve.disabled = approved;
+        dock.appendChild(approve);
+      }
+      shell.appendChild(dock);
+    }
+
+    fieldRow(label, input) {
+      const row = h("label", "cm-field");
+      row.appendChild(h("span", "cm-field-label", label));
+      row.appendChild(input);
+      return row;
+    }
+
+    textInput(field, value, type) {
+      const input = h("input", "cm-input");
+      input.type = type || "text";
+      input.value = value === null || value === undefined ? "" : String(value);
+      input.dataset.field = field;
+      return input;
+    }
+
+    textArea(field, value, rows) {
+      const input = h("textarea", "cm-textarea");
+      input.value = value || "";
+      input.rows = rows || 4;
+      input.dataset.field = field;
+      return input;
+    }
+
+    renderForm(card) {
+      const form = h("form", "cm-form");
+      form.addEventListener("submit", (event) => event.preventDefault());
+      form.appendChild(h("h3", "cm-section-title", "Modifier"));
+
+      form.appendChild(this.fieldRow("Titre", this.textInput("titre", card.titre)));
+
+      const statut = this.textInput("statut", card.statut);
+      statut.setAttribute("list", "cm-statuts");
+      const datalist = h("datalist");
+      datalist.id = "cm-statuts";
+      const suggestions = new Set(filterOptions(this.cards, "statut"));
+      suggestions.add("à réviser");
+      suggestions.add("approuvee");
+      for (const value of suggestions) {
+        const option = h("option");
+        option.value = value;
+        datalist.appendChild(option);
+      }
+      form.appendChild(this.fieldRow("Statut", statut));
+      form.appendChild(datalist);
+
+      const numbers = h("div", "cm-field-row");
+      numbers.appendChild(
+        this.fieldRow("Points d'action", this.textInput("points_action", card.points_action, "number"))
+      );
+      numbers.appendChild(this.fieldRow("Coût", this.textInput("cout", card.cout, "number")));
+      numbers.appendChild(this.fieldRow("Âge", this.textInput("age", card.age)));
+      form.appendChild(numbers);
+
+      form.appendChild(this.fieldRow("Tag", this.textInput("tag", asText(card.tag))));
+      form.appendChild(this.fieldRow("Déblocage", this.textInput("deblocage", card.deblocage)));
+      form.appendChild(
+        this.fieldRow(
+          "Choix de chantier (un par ligne)",
+          this.textArea("choix_chantier", card.choix_chantier.map(asText).join("\n"), 3)
+        )
+      );
+      form.appendChild(this.fieldRow("Texte", this.textArea("texte", card.texte, 6)));
+      form.appendChild(this.fieldRow("Saveur", this.textArea("saveur", card.saveur, 3)));
+
+      if (card.questionsOuvertes.length > 0) {
+        const box = h("section", "cm-answer");
+        box.appendChild(h("h4", "cm-section-title", "Répondre à une question ouverte"));
+        const select = h("select", "cm-input");
+        select.dataset.field = "reponse_question";
+        const none = h("option", "", "Choisir une question");
+        none.value = "";
+        select.appendChild(none);
+        for (const question of card.questionsOuvertes) {
+          const option = h("option", "", question.texte);
+          option.value = question.texte;
+          select.appendChild(option);
+        }
+        box.appendChild(this.fieldRow("Question", select));
+        box.appendChild(this.fieldRow("Réponse", this.textArea("reponse_texte", "", 3)));
+        box.appendChild(
+          this.fieldRow(
+            "Attribution (nom explicite, ajoutée dans Décisions)",
+            this.textInput("reponse_attribution", "")
+          )
+        );
+        const closeRow = h("label", "cm-check");
+        const closeBox = h("input");
+        closeBox.type = "checkbox";
+        closeBox.dataset.field = "reponse_fermer";
+        closeRow.appendChild(closeBox);
+        closeRow.appendChild(
+          h("span", "", "Fermer cette question avec cette réponse (sinon elle reste ouverte)")
+        );
+        box.appendChild(closeRow);
+        form.appendChild(box);
+      }
+      return form;
+    }
+
+    readField(field) {
+      const input = this.contentEl.querySelector('[data-field="' + field + '"]');
+      return input ? input.value : undefined;
+    }
+
+    submitForm(card) {
+      const edits = {};
+      const compare = (field, current, transform) => {
+        const raw = this.readField(field);
+        if (raw === undefined) return;
+        const value = transform ? transform(raw) : raw.trim();
+        if (asText(value) !== asText(current)) edits[field] = value;
+      };
+      compare("titre", card.titre);
+      compare("statut", card.statut);
+      compare("points_action", card.points_action);
+      compare("cout", card.cout);
+      compare("age", card.age);
+      compare("tag", asText(card.tag));
+      compare("deblocage", card.deblocage);
+      compare("choix_chantier", card.choix_chantier.map(asText).join("\n"), (raw) =>
+        raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+      );
+      if (edits.choix_chantier &&
+          edits.choix_chantier.join("\n") === card.choix_chantier.map(asText).join("\n")) {
+        delete edits.choix_chantier;
+      }
+      const texte = this.readField("texte");
+      if (texte !== undefined && texte.trim() !== (card.texte || "").trim()) {
+        edits.texte = texte.trim();
+      }
+      const saveur = this.readField("saveur");
+      if (saveur !== undefined && saveur.trim() !== (card.saveur || "").trim()) {
+        edits.saveur = saveur.trim();
+      }
+      const reponseTexte = asText(this.readField("reponse_texte"));
+      if (reponseTexte) {
+        const question = asText(this.readField("reponse_question"));
+        const attribution = asText(this.readField("reponse_attribution"));
+        if (!question) {
+          new Notice("Choisissez la question à laquelle cette réponse se rattache.");
+          return;
+        }
+        if (!attribution) {
+          new Notice("Attribution explicite requise pour ajouter une réponse.");
+          return;
+        }
+        const closeBox = this.contentEl.querySelector('[data-field="reponse_fermer"]');
+        edits.reponse = {
+          question,
+          texte: reponseTexte,
+          attribution,
+          fermer: !!(closeBox && closeBox.checked),
+        };
+      }
+      if (Object.keys(edits).length === 0) {
+        new Notice("Aucun changement à écrire.");
+        return;
+      }
+      this.proposeWrite(card, edits, "Modification de " + (card.titre || card.id || card.path));
+    }
+
+    // Approbation : fiche complète seulement, jamais depuis la grille.
+    renderApprovalConfirm(shell, card) {
+      const overlay = h("div", "cm-overlay");
+      const dialog = h("div", "cm-dialog");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", "true");
+      dialog.appendChild(h("h3", "cm-section-title", "Approuver cette carte ?"));
+      if (card.questionsOuvertes.length > 0) {
+        dialog.appendChild(
+          h(
+            "p",
+            "cm-dialog-text",
+            "Cette carte a encore " + card.questionsOuvertes.length +
+              " question(s) ouverte(s) :"
+          )
+        );
+        const list = h("ul", "cm-question-list");
+        for (const question of card.questionsOuvertes) {
+          list.appendChild(h("li", "", question.texte));
+        }
+        dialog.appendChild(list);
+        dialog.appendChild(
+          h("p", "cm-dialog-text", "Approuver quand même, questions ouvertes comprises ?")
+        );
+      } else {
+        dialog.appendChild(
+          h("p", "cm-dialog-text", "Aucune question ouverte sur cette carte.")
+        );
+      }
+      const actions = h("div", "cm-dialog-actions");
+      actions.appendChild(
+        button("", "Annuler", () => {
+          this.pendingApproval = false;
+          this.render();
+        })
+      );
+      actions.appendChild(
+        button("cm-btn-primary", "Approuver", () => {
+          this.pendingApproval = false;
+          const english = /approved|review|draft/i.test(card.statut || "");
+          this.proposeWrite(
+            card,
+            { statut: english ? "approved" : "approuvee" },
+            "Approbation de " + (card.titre || card.id || card.path)
+          );
+        })
+      );
+      dialog.appendChild(actions);
+      overlay.appendChild(dialog);
+      shell.appendChild(overlay);
+    }
+
+    proposeWrite(card, edits, label) {
+      const newContent = buildUpdatedContent(card, edits);
+      if (newContent === card.rawContent) {
+        new Notice("Aucun changement à écrire.");
+        this.render();
+        return;
+      }
+      this.pendingWrite = {
+        path: card.path,
+        baseHash: card.hash || null,
+        baseContent: card.rawContent,
+        newContent,
+        label,
+      };
+      this.render();
+    }
+
+    renderDiffConfirm(shell) {
+      const pending = this.pendingWrite;
+      const overlay = h("div", "cm-overlay");
+      const dialog = h("div", "cm-dialog cm-dialog-wide");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", "true");
+      dialog.appendChild(h("h3", "cm-section-title", pending.label));
+      dialog.appendChild(
+        h("p", "cm-dialog-text", "Vérifiez le diff avant écriture dans " + pending.path + ".")
+      );
+      if (!this.plugin.settings.writeEnabled) {
+        dialog.appendChild(
+          h(
+            "p",
+            "cm-banner",
+            "Écriture désactivée dans les réglages : confirmation impossible pour l'instant."
+          )
+        );
+      }
+      const diff = h("div", "cm-diff");
+      for (const row of diffLines(pending.baseContent, pending.newContent)) {
+        const sign = row.type === "add" ? "+ " : row.type === "del" ? "- " : "  ";
+        diff.appendChild(
+          h("div", "cm-diff-line cm-diff-" + row.type, sign + row.text)
+        );
+      }
+      dialog.appendChild(diff);
+      const actions = h("div", "cm-dialog-actions");
+      actions.appendChild(
+        button("", "Annuler", () => {
+          this.pendingWrite = null;
+          this.render();
+        })
+      );
+      const confirm = button("cm-btn-primary", "Écrire", () => this.confirmWrite());
+      confirm.disabled = !this.plugin.settings.writeEnabled;
+      actions.appendChild(confirm);
+      dialog.appendChild(actions);
+      overlay.appendChild(dialog);
+      shell.appendChild(overlay);
+    }
+
+    async confirmWrite() {
+      const pending = this.pendingWrite;
+      if (!pending) return;
+      if (!this.plugin.settings.writeEnabled) {
+        new Notice("Écriture désactivée dans les réglages Card Maker.");
+        return;
+      }
+      const file = this.app.vault.getAbstractFileByPath(pending.path);
+      if (!file) {
+        this.conflict = {
+          path: pending.path,
+          draftContent: pending.newContent,
+          message: "Le fichier n'existe plus dans le vault. Brouillon conservé ci-dessous.",
+        };
+        this.plugin.drafts[pending.path] = pending;
+        this.pendingWrite = null;
+        this.render();
+        return;
+      }
+      const current = await this.app.vault.read(file);
+      const currentHash = await sha256Hex(current);
+      const baseHash = pending.baseHash || (await sha256Hex(pending.baseContent));
+      if (currentHash !== baseHash) {
+        // Anti ecrasement : le fichier a changé depuis la lecture.
+        this.conflict = {
+          path: pending.path,
+          draftContent: pending.newContent,
+          message:
+            "Le fichier a changé depuis sa lecture (empreinte différente). " +
+            "Rien n'a ete écrit. Votre brouillon est conservé ci-dessous.",
+        };
+        this.plugin.drafts[pending.path] = pending;
+        this.pendingWrite = null;
+        this.render();
+        return;
+      }
+      await this.app.vault.modify(file, pending.newContent);
+      delete this.plugin.drafts[pending.path];
+      this.pendingWrite = null;
+      this.editing = false;
+      new Notice("Écrit dans " + pending.path + ".");
+      await this.reload(true);
+    }
+
+    renderConflict(shell) {
+      const overlay = h("div", "cm-overlay");
+      const dialog = h("div", "cm-dialog cm-dialog-wide");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", "true");
+      dialog.appendChild(h("h3", "cm-section-title", "Conflit, brouillon conservé"));
+      dialog.appendChild(h("p", "cm-dialog-text", this.conflict.message));
+      const draft = h("textarea", "cm-textarea cm-draft");
+      draft.readOnly = true;
+      draft.rows = 12;
+      draft.value = this.conflict.draftContent;
+      dialog.appendChild(draft);
+      const actions = h("div", "cm-dialog-actions");
+      actions.appendChild(
+        button("", "Copier le brouillon", async () => {
+          try {
+            await navigator.clipboard.writeText(this.conflict.draftContent);
+            new Notice("Brouillon copié.");
+          } catch (error) {
+            draft.select();
+            new Notice("Selectionnez puis copiez le brouillon manuellement.");
+          }
+        })
+      );
+      actions.appendChild(
+        button("cm-btn-primary", "Recharger la carte", async () => {
+          this.conflict = null;
+          this.editing = false;
+          await this.reload(true);
+        })
+      );
+      dialog.appendChild(actions);
+      overlay.appendChild(dialog);
+      shell.appendChild(overlay);
+    }
+  }
+
+  class CardMakerSettingTab extends PluginSettingTab {
+    constructor(app, plugin) {
+      super(app, plugin);
+      this.plugin = plugin;
+    }
+
+    display() {
+      const { containerEl } = this;
+      containerEl.empty();
+      containerEl.createEl("h2", { text: "Card Maker" });
+
+      new Setting(containerEl)
+        .setName("Dossier des cartes")
+        .setDesc("Dossier du vault qui contient les notes .md des cartes, sous-dossiers compris.")
+        .addText((text) =>
+          text
+            .setPlaceholder("Cartes")
+            .setValue(this.plugin.settings.cardsFolder)
+            .onChange(async (value) => {
+              this.plugin.settings.cardsFolder = value.trim() || "Cartes";
+              await this.plugin.saveSettings();
+              this.plugin.refreshViews();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Écriture activée")
+        .setDesc(
+          "Désactivée par défaut. Quand elle est activée, approbations et modifications " +
+            "écrivent dans les notes apres diff et confirmation, avec contrôle d'empreinte."
+        )
+        .addToggle((toggle) =>
+          toggle.setValue(this.plugin.settings.writeEnabled).onChange(async (value) => {
+            this.plugin.settings.writeEnabled = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshViews();
+          })
+        );
+
+      new Setting(containerEl)
+        .setName("Mode d'édition par défaut")
+        .setDesc(
+          "X01 : grandes zones tactiles sur le titre, le texte et la saveur, seulement " +
+            "quand le champ est sans ambiguïté. X06 : formulaire d'abord, aucune zone sur la face."
+        )
+        .addDropdown((dropdown) =>
+          dropdown
+            .addOption("X01", "X01, grandes zones tactiles")
+            .addOption("X06", "X06, formulaires d'abord")
+            .setValue(this.plugin.settings.mode)
+            .onChange(async (value) => {
+              this.plugin.settings.mode = value;
+              await this.plugin.saveSettings();
+              this.plugin.refreshViews();
+            })
+        );
+    }
+  }
+
+  class CardMakerPlugin extends Plugin {
+    constructor(app, manifest) {
+      super(app, manifest);
+      this.settings = Object.assign({}, DEFAULT_SETTINGS);
+      this.drafts = {}; // brouillons conserves en cas de conflit, par chemin
+    }
+
+    async onload() {
+      await this.loadSettings();
+      this.registerView(VIEW_TYPE, (leaf) => new CardMakerView(leaf, this));
+      this.addRibbonIcon("layers", "Ouvrir Card Maker", () => this.activateView());
+      this.addCommand({
+        id: "open-card-maker",
+        name: "Ouvrir la grille des cartes",
+        callback: () => this.activateView(),
+      });
+      this.addCommand({
+        id: "export-card-sheet",
+        name: "Exporter la planche HTML des cartes filtrées",
+        callback: async () => {
+          const view = this.activeView();
+          const cards = view ? view.filteredCards() : await this.loadCards();
+          await this.exportSheet(cards);
+        },
+      });
+      this.addSettingTab(new CardMakerSettingTab(this.app, this));
+      const refresh = () => this.refreshViews();
+      this.registerEvent(this.app.vault.on("create", refresh));
+      this.registerEvent(this.app.vault.on("delete", refresh));
+      this.registerEvent(this.app.vault.on("rename", refresh));
+      this.registerEvent(
+        this.app.vault.on("modify", (file) => {
+          // Ne pas ecraser un formulaire en cours de saisie.
+          const view = this.activeView();
+          if (view && (view.editing || view.pendingWrite || view.conflict)) return;
+          if (file && this.isCardPath(file.path)) refresh();
+        })
+      );
+    }
+
+    async loadSettings() {
+      const saved = (await this.loadData()) || {};
+      this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+      if (this.settings.mode !== "X06") this.settings.mode = "X01";
+      if (!this.settings.cardsFolder) this.settings.cardsFolder = "Cartes";
+      this.settings.writeEnabled = this.settings.writeEnabled === true;
+    }
+
+    async saveSettings() {
+      await this.saveData(this.settings);
+    }
+
+    isCardPath(path) {
+      const folder = String(this.settings.cardsFolder || "Cartes").replace(/^\/+|\/+$/g, "");
+      return path === folder || path.startsWith(folder + "/");
+    }
+
+    async loadCards() {
+      const files = this.app.vault
+        .getMarkdownFiles()
+        .filter((file) => this.isCardPath(file.path));
+      const cards = [];
+      for (const file of files) {
+        const content = await this.app.vault.cachedRead(file);
+        const card = parseCardContent(file.path, content);
+        card.hash = await sha256Hex(content);
+        cards.push(card);
+      }
+      cards.sort((a, b) =>
+        (a.id + " " + a.titre).localeCompare(b.id + " " + b.titre, "fr", { numeric: true })
+      );
+      return cards;
+    }
+
+    activeView() {
+      const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+      return leaves.length ? leaves[0].view : null;
+    }
+
+    refreshViews() {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        const view = leaf.view;
+        if (view && !view.editing && !view.pendingWrite && !view.conflict) {
+          view.reload(true);
+        }
+      }
+    }
+
+    async activateView() {
+      const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+      if (existing.length) {
+        this.app.workspace.revealLeaf(existing[0]);
+        return;
+      }
+      const leaf = this.app.workspace.getLeaf(true);
+      await leaf.setViewState({ type: VIEW_TYPE, active: true });
+      this.app.workspace.revealLeaf(leaf);
+    }
+
+    async exportSheet(cards) {
+      if (!cards || cards.length === 0) {
+        new Notice("Aucune carte à exporter avec les filtres actuels.");
+        return null;
+      }
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+      const folder = String(this.settings.cardsFolder || "Cartes").replace(/^\/+|\/+$/g, "");
+      let path = folder + "/planche-" + stamp + ".html";
+      let suffix = 2;
+      while (this.app.vault.getAbstractFileByPath(path)) {
+        path = folder + "/planche-" + stamp + "-" + suffix + ".html";
+        suffix++;
+      }
+      const html = buildSheetHtml(core, cards, "Planche de cartes (" + cards.length + ")");
+      await this.app.vault.create(path, html);
+      new Notice("Planche créée : " + path + " (" + cards.length + " cartes).");
+      return path;
+    }
+  }
+
+  CardMakerPlugin.View = CardMakerView;
+  CardMakerPlugin.SettingTab = CardMakerSettingTab;
+  return CardMakerPlugin;
+}
+
+module.exports = createPlugin(Core);
+module.exports.Core = Core;
+module.exports.createPlugin = createPlugin;

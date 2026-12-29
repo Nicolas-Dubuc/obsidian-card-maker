@@ -1,0 +1,547 @@
+/* Card Maker : styles du plugin. Prefixe cm- partout.
+   Mobile d'abord : en-tete compact, dock bas, cibles tactiles 44 px,
+   aucun defilement horizontal, grille homothetique (le SVG garde son
+   ratio, la largeur commande). */
+
+.cm-view {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0;
+}
+
+.cm-shell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  color: var(--text-normal);
+  background: var(--background-primary);
+  font-size: var(--font-ui-medium, 15px);
+}
+
+.cm-shell *,
+.cm-shell *::before,
+.cm-shell *::after {
+  box-sizing: border-box;
+}
+
+/* En-tete compact */
+.cm-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  padding-top: calc(6px + env(safe-area-inset-top, 0px));
+  background: var(--background-primary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.cm-header-titles {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cm-header-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-header-subtitle {
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-mode-select {
+  flex: 0 0 auto;
+  min-height: 44px;
+  max-width: 42vw;
+  font-size: 13px;
+}
+
+/* Boutons : 44 px minimum, partout */
+.cm-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: 15px;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cm-btn:active {
+  background: var(--background-modifier-hover);
+}
+
+.cm-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cm-btn-primary {
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+  color: var(--text-on-accent, #fff);
+  font-weight: 600;
+}
+
+.cm-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.cm-btn-icon {
+  padding: 10px;
+  font-size: 18px;
+}
+
+/* Barre d'outils grille */
+.cm-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+.cm-search {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 16px; /* evite le zoom automatique iOS au focus */
+}
+
+.cm-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .cm-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.cm-filter {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+/* Grille homothetique : la face garde son ratio, jamais de deformation */
+.cm-grid-body {
+  flex: 1 1 auto;
+  padding: 0 10px 12px;
+}
+
+.cm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .cm-grid {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  }
+}
+
+.cm-grid-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  cursor: pointer;
+  border-radius: 12px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cm-grid-item:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+/* Face rendue par Core : aucun statut, aucun bouton dessine dessus */
+.cm-face-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.cm-face {
+  width: 100%;
+  line-height: 0;
+}
+
+.cm-face svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+}
+
+.cm-face-error {
+  line-height: 1.4;
+  padding: 16px;
+  border: 1px solid var(--text-error, #c0392b);
+  border-radius: 10px;
+  color: var(--text-error, #c0392b);
+  font-size: 14px;
+}
+
+.cm-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.cm-caption-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--background-modifier-border);
+  color: var(--text-normal);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Zones tactiles X01 : grandes, invisibles, etiquette au focus seulement */
+.cm-zone {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0.08);
+}
+
+.cm-zone-titre {
+  top: 0;
+  height: 18%;
+}
+
+.cm-zone-texte {
+  top: 34%;
+  height: 42%;
+}
+
+.cm-zone-saveur {
+  top: 76%;
+  height: 24%;
+}
+
+.cm-zone:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.cm-zone:focus-visible::after,
+.cm-zone:active::after {
+  content: attr(data-label);
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-normal);
+  font-size: 13px;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+/* Fiche */
+.cm-detail-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px;
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.cm-banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.cm-hint {
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.cm-meta {
+  display: grid;
+  grid-template-columns: minmax(110px, 34%) minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--background-secondary);
+  font-size: 14px;
+}
+
+.cm-meta dt {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.cm-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cm-section-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.cm-questions,
+.cm-answer {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--background-modifier-border);
+}
+
+.cm-question-list {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.45;
+}
+
+.cm-attribution {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* Formulaire (X06 d'abord, et edition X01) */
+.cm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--background-secondary);
+}
+
+.cm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cm-field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.cm-field-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cm-input,
+.cm-textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 16px; /* evite le zoom automatique iOS au focus */
+  line-height: 1.4;
+}
+
+.cm-textarea {
+  resize: vertical;
+}
+
+.cm-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.cm-check input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+}
+
+.cm-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--background-primary);
+}
+
+/* Dock bas : toujours au pouce, au-dessus de la zone sure iOS */
+.cm-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  background: var(--background-primary);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.cm-dock .cm-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: normal;
+}
+
+/* Confirmations, diff, conflit */
+.cm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 10px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  background: rgba(0, 0, 0, 0.45);
+  overflow-y: auto;
+}
+
+@media (min-width: 640px) {
+  .cm-overlay {
+    align-items: center;
+  }
+}
+
+.cm-dialog {
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+
+.cm-dialog-wide {
+  max-width: 760px;
+}
+
+.cm-dialog-text {
+  margin: 0 0 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cm-dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.cm-dialog-actions .cm-btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.cm-diff {
+  max-height: 46dvh;
+  overflow: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  font-family: var(--font-monospace, monospace);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.cm-diff-line {
+  padding: 2px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cm-diff-add {
+  background: rgba(46, 160, 67, 0.16);
+}
+
+.cm-diff-del {
+  background: rgba(248, 81, 73, 0.16);
+  text-decoration: line-through;
+}
+
+.cm-diff-same {
+  color: var(--text-muted);
+}
+
+.cm-diff-info {
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.cm-draft {
+  font-family: var(--font-monospace, monospace);
+  font-size: 13px;
+}
+
+.cm-empty {
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
