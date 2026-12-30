@@ -1,23 +1,85 @@
 /* Card Maker : styles du plugin. Prefixe cm- partout.
-   Mobile d'abord : en-tete compact, dock bas, cibles tactiles 44 px,
-   aucun defilement horizontal, grille homothetique (le SVG garde son
-   ratio, la largeur commande). */
+   Chrome repris de l'explorateur de lectures : fond anthracite,
+   accents bordeaux et turquoise, zero degrade, dock bas a marge
+   de coin 18 px avec pilule Git et X a droite, bande du haut
+   Obsidian transparente et titre masque, barre du bas Obsidian
+   masquee, aucun controle essentiel dans une zone que le chrome
+   natif 1.16 peut reprendre, icones SVG currentColor, titres
+   complets sans troncature, fiche fixe sans saut. La face de la
+   carte garde son rendu propre, dessine par le moteur. */
+
+/* Feuille Obsidian : fond anthracite, en-tete transparent, titre
+   masque. Les boutons natifs du haut restent hors de notre zone,
+   aucun de nos controles ne vit la. */
+.workspace-leaf.card-maker-feuille,
+.workspace-leaf.card-maker-feuille .workspace-leaf-content,
+.workspace-leaf.card-maker-feuille .view-content {
+  padding: 0;
+  margin: 0;
+  background: #232629;
+}
+.workspace-leaf.card-maker-feuille .view-header {
+  position: relative;
+  z-index: 5;
+  background: transparent;
+  border-bottom: 0;
+  box-shadow: none;
+}
+body.card-maker-actif
+  .workspace-leaf.card-maker-feuille .view-header-title-container,
+body.card-maker-actif
+  .workspace-leaf.card-maker-feuille .view-header-title,
+body.card-maker-actif
+  .workspace-leaf.card-maker-feuille .view-header-breadcrumb {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Barre du bas Obsidian toujours masquee dans la vue. Interface
+   native 1.16 : boutons hors webview, ce CSS ne les atteint pas,
+   le plugin tente hideNavigation en meilleur effort et le dock
+   garde sa marge de coin de 18 px sans reserve native. Ce
+   masquage ne vaut que pour la barre web, interface native
+   coupee ou ancien OS. */
+body.is-phone:not(.has-native-chrome) .mobile-navbar {
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+body.is-phone:not(.has-native-chrome).card-maker-actif
+  .mobile-navbar {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
 
 .cm-view {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 0;
+  background: #232629;
+  scroll-padding-bottom: 176px;
 }
 
 .cm-shell {
+  --cm-fond: #232629;
+  --cm-surface: #2d3136;
+  --cm-surface-2: #363b41;
+  --cm-texte: #ece9e2;
+  --cm-texte-doux: #a8adb3;
+  --cm-bord: rgba(255, 255, 255, 0.14);
+  --cm-bordeaux: #7a2233;
+  --cm-turquoise: #2bb3a3;
+  --cm-verre: rgba(45, 49, 54, 0.72);
+  --marge-coin: 18px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   min-height: 100%;
   max-width: 100%;
   overflow-x: hidden;
-  color: var(--text-normal);
-  background: var(--background-primary);
+  color: var(--cm-texte);
+  background: var(--cm-fond);
+  color-scheme: dark;
   font-size: var(--font-ui-medium, 15px);
 }
 
@@ -27,7 +89,9 @@
   box-sizing: border-box;
 }
 
-/* En-tete compact */
+/* En-tete compact, sous la zone native. La reserve mesuree par le
+   plugin ne sert que si le haut de la vue passe sous la Dynamic
+   Island, navigation native masquee. Titre complet, jamais tronque. */
 .cm-header {
   position: sticky;
   top: 0;
@@ -35,10 +99,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  padding-top: calc(6px + env(safe-area-inset-top, 0px));
-  background: var(--background-primary);
-  border-bottom: 1px solid var(--background-modifier-border);
+  padding: 8px 14px;
+  padding-top: calc(8px + var(--cm-reserve-haut, 0px));
+  background: var(--cm-fond);
+  border-bottom: 1px solid var(--cm-bord);
 }
 
 .cm-header-titles {
@@ -49,37 +113,30 @@
 .cm-header-title {
   font-size: 17px;
   font-weight: 700;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .cm-header-subtitle {
   font-size: 12px;
-  line-height: 1.25;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+  color: var(--cm-texte-doux);
+  overflow-wrap: anywhere;
 }
 
-.cm-mode-select {
-  flex: 0 0 auto;
-  min-height: 44px;
-  max-width: 42vw;
-  font-size: 13px;
-}
-
-/* Boutons : 44 px minimum, partout */
+/* Boutons : 44 px minimum, icone SVG currentColor plus libelle */
 .cm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-height: 44px;
   min-width: 44px;
   padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-secondary);
-  color: var(--text-normal);
+  border-radius: 999px;
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-surface);
+  color: var(--cm-texte);
   font-size: 15px;
   line-height: 1.2;
   cursor: pointer;
@@ -88,7 +145,7 @@
 }
 
 .cm-btn:active {
-  background: var(--background-modifier-hover);
+  background: var(--cm-surface-2);
 }
 
 .cm-btn:disabled {
@@ -97,10 +154,15 @@
 }
 
 .cm-btn-primary {
-  background: var(--interactive-accent);
-  border-color: var(--interactive-accent);
-  color: var(--text-on-accent, #fff);
+  background: var(--cm-bordeaux);
+  border-color: var(--cm-bordeaux);
+  color: #fff;
   font-weight: 600;
+}
+
+.cm-btn-primary:active {
+  background: var(--cm-bordeaux);
+  filter: brightness(1.15);
 }
 
 .cm-btn-ghost {
@@ -110,7 +172,22 @@
 
 .cm-btn-icon {
   padding: 10px;
-  font-size: 18px;
+}
+
+.cm-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.cm-icon svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+.cm-btn-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Barre d'outils grille */
@@ -118,14 +195,17 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
+  padding: 10px 14px;
 }
 
 .cm-search {
   width: 100%;
   min-height: 44px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-surface);
+  color: var(--cm-texte);
   font-size: 16px; /* evite le zoom automatique iOS au focus */
 }
 
@@ -145,13 +225,17 @@
   width: 100%;
   min-width: 0;
   min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-surface);
+  color: var(--cm-texte);
   font-size: 14px;
 }
 
 /* Grille homothetique : la face garde son ratio, jamais de deformation */
 .cm-grid-body {
   flex: 1 1 auto;
-  padding: 0 10px 12px;
+  padding: 0 14px 12px;
 }
 
 .cm-grid {
@@ -178,11 +262,12 @@
 }
 
 .cm-grid-item:focus-visible {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--cm-turquoise);
   outline-offset: 2px;
 }
 
-/* Face rendue par Core : aucun statut, aucun bouton dessine dessus */
+/* Face rendue par le moteur : aucun statut, aucun bouton, aucune
+   zone tactile dessines dessus */
 .cm-face-wrap {
   position: relative;
   width: 100%;
@@ -204,96 +289,49 @@
 .cm-face-error {
   line-height: 1.4;
   padding: 16px;
-  border: 1px solid var(--text-error, #c0392b);
-  border-radius: 10px;
-  color: var(--text-error, #c0392b);
+  border: 1px solid #e06c5a;
+  border-radius: 12px;
+  color: #e06c5a;
   font-size: 14px;
 }
 
+/* Legende hors face : titre complet, au plus une pastille */
 .cm-caption {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
   font-size: 13px;
-  color: var(--text-muted);
+  color: var(--cm-texte-doux);
 }
 
 .cm-caption-main {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
 }
 
 .cm-badge {
   flex: 0 0 auto;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--background-modifier-border);
-  color: var(--text-normal);
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-surface-2);
+  color: var(--cm-texte);
   font-size: 12px;
   font-weight: 600;
-}
-
-/* Zones tactiles X01 : grandes, invisibles, etiquette au focus seulement */
-.cm-zone {
-  position: absolute;
-  left: 0;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: rgba(0, 0, 0, 0.08);
-}
-
-.cm-zone-titre {
-  top: 0;
-  height: 18%;
-}
-
-.cm-zone-texte {
-  top: 34%;
-  height: 42%;
-}
-
-.cm-zone-saveur {
-  top: 76%;
-  height: 24%;
-}
-
-.cm-zone:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
-}
-
-.cm-zone:focus-visible::after,
-.cm-zone:active::after {
-  content: attr(data-label);
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-  color: var(--text-normal);
-  font-size: 13px;
   line-height: 1.3;
-  pointer-events: none;
 }
 
-/* Fiche */
+/* Fiche fixe : meme largeur, meme position, aucun saut au
+   changement d'etat, le formulaire vit sous les metadonnees */
 .cm-detail-body {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 10px;
+  padding: 12px 14px;
   max-width: 720px;
   width: 100%;
   margin: 0 auto;
@@ -301,18 +339,12 @@
 
 .cm-banner {
   padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-secondary);
-  color: var(--text-muted);
+  border-radius: 12px;
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-surface);
+  color: var(--cm-texte-doux);
   font-size: 14px;
   line-height: 1.4;
-}
-
-.cm-hint {
-  font-size: 13px;
-  color: var(--text-muted);
-  text-align: center;
 }
 
 .cm-meta {
@@ -321,13 +353,13 @@
   gap: 4px 12px;
   margin: 0;
   padding: 12px;
-  border-radius: 12px;
-  background: var(--background-secondary);
+  border-radius: 16px;
+  background: var(--cm-surface);
   font-size: 14px;
 }
 
 .cm-meta dt {
-  color: var(--text-muted);
+  color: var(--cm-texte-doux);
   font-weight: 600;
 }
 
@@ -345,8 +377,9 @@
 .cm-questions,
 .cm-answer {
   padding: 12px;
-  border-radius: 12px;
-  border: 1px solid var(--background-modifier-border);
+  border-radius: 16px;
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-surface);
 }
 
 .cm-question-list {
@@ -356,18 +389,18 @@
 }
 
 .cm-attribution {
-  color: var(--text-muted);
+  color: var(--cm-texte-doux);
   font-size: 13px;
 }
 
-/* Formulaire (X06 d'abord, et edition X01) */
+/* Formulaire d'edition, seule methode */
 .cm-form {
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 12px;
-  border-radius: 12px;
-  background: var(--background-secondary);
+  border-radius: 16px;
+  background: var(--cm-surface);
 }
 
 .cm-field {
@@ -380,7 +413,7 @@
 .cm-field-label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--cm-texte-doux);
 }
 
 .cm-field-row {
@@ -395,7 +428,10 @@
   min-width: 0;
   min-height: 44px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-fond);
+  color: var(--cm-texte);
   font-size: 16px; /* evite le zoom automatique iOS au focus */
   line-height: 1.4;
 }
@@ -418,32 +454,124 @@
   flex: 0 0 auto;
   width: 24px;
   height: 24px;
+  accent-color: var(--cm-turquoise);
 }
 
 .cm-answer {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: var(--background-primary);
+  background: var(--cm-fond);
 }
 
-/* Dock bas : toujours au pouce, au-dessus de la zone sure iOS */
+/* Dock bas au pouce, pattern explorateur : marge de coin 18 px,
+   14 px sur les cotes, pilule Git et X a droite juste au-dessus
+   des actions, verre depoli, aucun degrade. Le conteneur ne
+   capte aucun toucher, le contenu defile dessous. Aucune reserve
+   native basse : les boutons Obsidian sont masques et remasques
+   cote plugin, comme l'explorateur. */
 .cm-dock {
   position: sticky;
-  bottom: 0;
-  z-index: 20;
+  bottom: var(--marge-coin);
+  z-index: 30;
   display: flex;
-  gap: 8px;
-  padding: 8px 10px;
-  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-  background: var(--background-primary);
-  border-top: 1px solid var(--background-modifier-border);
+  flex-direction: column;
+  gap: 10px;
+  margin: auto 14px var(--marge-coin);
+  pointer-events: none;
 }
 
-.cm-dock .cm-btn {
+.cm-dock-utilitaire {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cm-pilule-git-x {
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-verre);
+  color: var(--cm-texte);
+  backdrop-filter: blur(30px) saturate(1.4);
+  -webkit-backdrop-filter: blur(30px) saturate(1.4);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.cm-pilule-btn {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.cm-pilule-btn:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cm-pilule-separateur {
+  width: 0;
+  align-self: stretch;
+  margin: 7px 0;
+  border-left: 1px solid var(--cm-bord);
+}
+
+.cm-dock-actions {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 999px;
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-verre);
+  backdrop-filter: blur(30px) saturate(1.4);
+  -webkit-backdrop-filter: blur(30px) saturate(1.4);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.cm-dock-actions .cm-btn {
   flex: 1 1 0;
   min-width: 0;
+  min-height: 52px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 14px;
   white-space: normal;
+}
+
+.cm-dock-actions .cm-btn:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cm-dock-actions .cm-btn-primary {
+  background: var(--cm-bordeaux);
+  border-color: var(--cm-bordeaux);
+}
+
+.cm-dock-actions .cm-btn-primary:active {
+  background: var(--cm-bordeaux);
+  filter: brightness(1.15);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .cm-pilule-git-x,
+  .cm-dock-actions {
+    background: var(--cm-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.is-phone:not(.has-native-chrome) .mobile-navbar {
+    transition: opacity 0.01s linear, visibility 0.01s linear;
+  }
 }
 
 /* Confirmations, diff, conflit */
@@ -454,10 +582,17 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 10px;
-  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-  background: rgba(0, 0, 0, 0.45);
+  padding: 14px;
+  padding-bottom: calc(var(--marge-coin, 18px) +
+    env(safe-area-inset-bottom, 0px));
+  background: rgba(0, 0, 0, 0.55);
   overflow-y: auto;
+}
+
+/* Navigation native visible malgre le remasquage : les boutons de
+   confirmation, essentiels, restent au-dessus de sa zone. */
+body.has-native-chrome:not(.is-hidden-nav) .cm-overlay {
+  padding-bottom: 110px;
 }
 
 @media (min-width: 640px) {
@@ -467,16 +602,24 @@
 }
 
 .cm-dialog {
+  --cm-fond: #232629;
+  --cm-surface: #2d3136;
+  --cm-texte: #ece9e2;
+  --cm-texte-doux: #a8adb3;
+  --cm-bord: rgba(255, 255, 255, 0.14);
+  --cm-bordeaux: #7a2233;
   width: 100%;
   max-width: 560px;
   max-height: calc(100dvh - 40px);
   overflow-y: auto;
   overflow-x: hidden;
   padding: 16px;
-  border-radius: 16px;
-  background: var(--background-primary);
-  color: var(--text-normal);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  border-radius: 20px;
+  border: 1px solid var(--cm-bord);
+  background: var(--cm-fond);
+  color: var(--cm-texte);
+  color-scheme: dark;
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.52);
 }
 
 .cm-dialog-wide {
@@ -503,8 +646,9 @@
 .cm-diff {
   max-height: 46dvh;
   overflow: auto;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
+  border: 1px solid var(--cm-bord);
+  border-radius: 12px;
+  background: var(--cm-surface);
   font-family: var(--font-monospace, monospace);
   font-size: 13px;
   line-height: 1.45;
@@ -517,20 +661,20 @@
 }
 
 .cm-diff-add {
-  background: rgba(46, 160, 67, 0.16);
+  background: rgba(46, 160, 67, 0.18);
 }
 
 .cm-diff-del {
-  background: rgba(248, 81, 73, 0.16);
+  background: rgba(248, 81, 73, 0.18);
   text-decoration: line-through;
 }
 
 .cm-diff-same {
-  color: var(--text-muted);
+  color: var(--cm-texte-doux);
 }
 
 .cm-diff-info {
-  color: var(--text-muted);
+  color: var(--cm-texte-doux);
   text-align: center;
 }
 
@@ -542,6 +686,6 @@
 .cm-empty {
   padding: 32px 16px;
   text-align: center;
-  color: var(--text-muted);
+  color: var(--cm-texte-doux, #a8adb3);
   line-height: 1.5;
 }

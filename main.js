@@ -2,7 +2,7 @@
 /* Card Maker. Moteur de rendu et interface, un seul fichier pour BRAT. */
 const Core = (() => {
 /*
- * Card Maker, moteur de rendu autonome (portage du moteur X01).
+ * Card Maker, moteur de rendu autonome.
  *
  * Note .md vers manifeste de sens, arbre de boîtes sémantique en
  * millimètres (avec pixels à 300 dpi), puis SVG. La face est pure :
@@ -1508,8 +1508,15 @@ return {
  * frontmatter (objet brut), data (meme objet), body, sections, path.
  *
  * Garanties de cette coquille :
+ *   - edition par formulaire seulement, aucune zone tactile sur la face ;
  *   - aucun statut et aucun bouton dessine sur la face rendue par Core ;
  *     les compteurs et metadonnees vivent hors face ;
+ *   - chrome repris de l'explorateur de lectures : dock bas a marge de
+ *     coin 18 px, pilule Git et X a droite, bande du haut transparente,
+ *     titre Obsidian masque, barre du bas Obsidian masquee et navigation
+ *     native 1.16 masquee en meilleur effort (hideNavigation), aucun
+ *     controle essentiel dans une zone que le chrome natif peut reprendre,
+ *     fond anthracite, icones SVG currentColor, titres complets ;
  *   - approbation possible seulement depuis la fiche complete ;
  *   - toute écriture passe par un diff affiche et une confirmation ;
  *   - empreinte SHA-256 du contenu lu, reverifiee avant écriture ;
@@ -1525,8 +1532,9 @@ const VIEW_TYPE = "card-maker-view";
 const DEFAULT_SETTINGS = {
   cardsFolder: "Cartes",
   writeEnabled: false,
-  mode: "X01", // "X01" grandes zones tactiles, "X06" formulaires d'abord
 };
+
+const CLASSE_ACTIF = "card-maker-actif";
 
 // ---------------------------------------------------------------------------
 // Utilitaires purs (testables hors Obsidian)
@@ -1849,6 +1857,27 @@ function applyFilters(cards, filters) {
   });
 }
 
+// Pour chaque valeur d'un filtre, le nombre de cartes que l'on obtient
+// vraiment si on la choisit, les autres filtres et la recherche gardes.
+// Le compte affiche dans l'option est donc le compte resultant.
+function filterOptionCounts(cards, filters, key) {
+  const counts = {};
+  for (const value of filterOptions(cards, key)) {
+    const trial = Object.assign(emptyFilters(), filters || {}, { [key]: value });
+    counts[value] = applyFilters(cards, trial).length;
+  }
+  return counts;
+}
+
+function questionOptionCounts(cards, filters) {
+  const counts = {};
+  for (const value of ["avec", "sans"]) {
+    const trial = Object.assign(emptyFilters(), filters || {}, { questions: value });
+    counts[value] = applyFilters(cards, trial).length;
+  }
+  return counts;
+}
+
 function counters(cards) {
   return {
     total: cards.length,
@@ -2095,7 +2124,7 @@ function diffLines(before, after) {
   let skipped = false;
   rows.forEach((row, index) => {
     if (keep.has(index)) {
-      if (skipped) out.push({ type: "info", text: "…" });
+      if (skipped) out.push({ type: "info", text: "Lignes inchangées masquées" });
       skipped = false;
       out.push(row);
     } else {
@@ -2171,9 +2200,43 @@ function createPlugin(CoreInput, obsidianInput) {
     return node;
   }
 
-  function button(className, label, onClick) {
-    const node = h("button", "cm-btn " + (className || ""), label);
+  // Icones SVG en currentColor, comme l'explorateur : aucun glyphe
+  // texte, la couleur suit le bouton.
+  const ICONS = {
+    refresh:
+      '<path d="M21 12a9 9 0 1 1-2.64-6.36"/>' +
+      '<path d="M21 3v6h-6"/>',
+    back: '<path d="M19 12H5"/><path d="M11 18l-6-6 6-6"/>',
+    git:
+      '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>' +
+      '<circle cx="18" cy="8" r="3"/>' +
+      '<path d="M6 9v6M18 11c0 4-5 3-8 5"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    filter:
+      '<path d="M4 5h16l-6 7v5l-4 2v-7z"/>',
+    export:
+      '<path d="M12 3v12"/><path d="M6 11l6 6 6-6"/>' +
+      '<path d="M4 21h16"/>',
+    edit:
+      '<path d="M17 3a2.8 2.8 0 1 1 4 4L8 20l-5 1 1-5z"/>',
+    check: '<path d="M4 12.5l5 5L20 6.5"/>',
+  };
+
+  function icon(name) {
+    const span = h("span", "cm-icon");
+    span.setAttribute("aria-hidden", "true");
+    span.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      (ICONS[name] || "") + "</svg>";
+    return span;
+  }
+
+  function button(className, label, onClick, iconName) {
+    const node = h("button", "cm-btn " + (className || ""));
     node.type = "button";
+    if (iconName) node.appendChild(icon(iconName));
+    if (label) node.appendChild(h("span", "cm-btn-label", label));
     node.addEventListener("click", onClick);
     return node;
   }
@@ -2208,15 +2271,45 @@ function createPlugin(CoreInput, obsidianInput) {
 
     async onOpen() {
       this.contentEl.classList.add("cm-view");
+      const feuille = this.contentEl.closest(".workspace-leaf");
+      if (feuille) feuille.classList.add("card-maker-feuille");
+      const win = this.contentEl.ownerDocument.defaultView;
+      if (win && this.registerDomEvent) {
+        this.registerDomEvent(win, "resize", () => this.appliquerGeometrie());
+      }
+      this.appliquerGeometrie();
+      this.plugin.majChrome();
       await this.reload();
+      this.appliquerGeometrie();
+      this.plugin.majChrome();
     }
 
     async onClose() {
+      const feuille = this.contentEl.closest(".workspace-leaf");
+      if (feuille) feuille.classList.remove("card-maker-feuille");
+      this.plugin.restaurerNavigationNative();
+      this.plugin.majChrome();
       this.contentEl.empty && this.contentEl.empty();
     }
 
-    get mode() {
-      return this.plugin.settings.mode === "X06" ? "X06" : "X01";
+    // Menu Plus d'options de la vue : les deux commandes du chrome,
+    // comme l'explorateur. Pas d'addAction, en 1.16 Obsidian les
+    // afficherait dans sa pilule native du haut, en double du dock.
+    onPaneMenu(menu) {
+      this.plugin.remplirMenuCardMaker(menu);
+    }
+
+    // Geometrie mesuree, jamais supposee : si le haut de la vue passe
+    // sous la Dynamic Island (navigation native masquee), on reserve
+    // juste ce qu'il faut pour que notre en-tete commence a y68, sous
+    // le bas de l'ilot. Sinon reserve zero, la vue commence deja sous
+    // l'en-tete Obsidian. Aucun controle essentiel ne vit dans la
+    // zone native du haut.
+    appliquerGeometrie() {
+      const hautVue = this.contentEl.getBoundingClientRect().top;
+      const reserve = Math.max(0, Math.min(120, 68 - hautVue));
+      this.contentEl.style.setProperty("--cm-reserve-haut", reserve + "px");
+      return reserve;
     }
 
     selectedCard() {
@@ -2243,8 +2336,9 @@ function createPlugin(CoreInput, obsidianInput) {
       this.render();
     }
 
-    // -- Rendu de la face : Core seulement, aucun statut, aucun bouton. --
-    renderFace(card, withZones) {
+    // -- Rendu de la face : Core seulement, aucun statut, aucun bouton,
+    // aucune zone tactile. L'edition vit dans le formulaire, hors face.
+    renderFace(card) {
       const wrap = h("div", "cm-face-wrap");
       const face = h("div", "cm-face");
       try {
@@ -2255,32 +2349,20 @@ function createPlugin(CoreInput, obsidianInput) {
         );
       }
       wrap.appendChild(face);
-      if (withZones && this.mode === "X01") {
-        // Mode X01 : trois grandes zones sans ambiguïté seulement.
-        const zones = [
-          { field: "titre", label: "Modifier le titre", className: "cm-zone-titre" },
-          { field: "texte", label: "Modifier le texte", className: "cm-zone-texte" },
-          { field: "saveur", label: "Modifier la saveur", className: "cm-zone-saveur" },
-        ];
-        for (const zone of zones) {
-          const node = h("button", "cm-zone " + zone.className);
-          node.type = "button";
-          node.setAttribute("aria-label", zone.label);
-          node.dataset.label = zone.label;
-          node.addEventListener("click", () => this.openEdit(zone.field));
-          wrap.appendChild(node);
-        }
-      }
       return wrap;
     }
 
     render() {
       const root = this.contentEl;
+      // Fiche fixe, aucun saut : la position de defilement survit au
+      // re-rendu. Ouvrir une carte et revenir a la grille fixent
+      // explicitement leur position apres le rendu.
+      const scroll = root.scrollTop;
       root.innerHTML = "";
       const shell = h("div", "cm-shell");
       root.appendChild(shell);
       if (this.loading) {
-        shell.appendChild(h("div", "cm-empty", "Lecture des cartes…"));
+        shell.appendChild(h("div", "cm-empty", "Lecture des cartes"));
         return;
       }
       const card = this.selectedCard();
@@ -2289,32 +2371,56 @@ function createPlugin(CoreInput, obsidianInput) {
       if (this.pendingApproval && card) this.renderApprovalConfirm(shell, card);
       if (this.pendingWrite) this.renderDiffConfirm(shell);
       if (this.conflict) this.renderConflict(shell);
+      if (scroll) root.scrollTop = scroll;
     }
 
     renderHeader(shell, title, subtitle) {
       const header = h("header", "cm-header");
       const titles = h("div", "cm-header-titles");
       titles.appendChild(h("div", "cm-header-title", title));
-      if (subtitle) titles.appendChild(h("div", "cm-header-subtitle", subtitle));
-      header.appendChild(titles);
-      const modeSelect = h("select", "cm-mode-select");
-      modeSelect.setAttribute("aria-label", "Mode d'édition");
-      for (const [value, label] of [["X01", "X01 zones"], ["X06", "X06 formulaire"]]) {
-        const option = h("option", "", label);
-        option.value = value;
-        option.selected = this.mode === value;
-        modeSelect.appendChild(option);
+      if (subtitle) {
+        const sub = h("div", "cm-header-subtitle", subtitle);
+        sub.id = "cm-header-subtitle";
+        titles.appendChild(sub);
       }
-      modeSelect.addEventListener("change", async () => {
-        this.plugin.settings.mode = modeSelect.value;
-        await this.plugin.saveSettings();
-        this.editing = this.mode === "X06" && !!this.selectedPath;
-        this.render();
-      });
-      header.appendChild(modeSelect);
-      header.appendChild(button("cm-btn-ghost cm-btn-icon", "↻", () => this.reload(true)));
+      header.appendChild(titles);
+      const reload = button("cm-btn-ghost cm-btn-icon", "", () => this.reload(true), "refresh");
+      reload.setAttribute("aria-label", "Recharger les cartes");
+      reload.title = "Recharger les cartes";
+      header.appendChild(reload);
       shell.appendChild(header);
       return header;
+    }
+
+    // Dock bas, pattern explorateur : marge de coin 18 px, actions en
+    // pilule pleine largeur, pilule Git et X fusionnes a droite juste
+    // au-dessus. Le conteneur ne capte aucun toucher, seuls les
+    // boutons le font, le contenu defile dessous.
+    renderDock(shell, actions) {
+      const dock = h("nav", "cm-dock");
+      dock.setAttribute("aria-label", "Actions Card Maker");
+      const utilitaire = h("div", "cm-dock-utilitaire");
+      const pilule = h("div", "cm-pilule-git-x");
+      pilule.setAttribute("role", "group");
+      pilule.setAttribute("aria-label", "Panneau Git et fermeture");
+      const git = button("cm-pilule-btn", "", () => this.plugin.ouvrirPanneauDroitGit(), "git");
+      git.setAttribute("aria-label", "Panneau de droite, onglet Git");
+      git.title = "Panneau de droite, onglet Git";
+      const separateur = h("span", "cm-pilule-separateur");
+      separateur.setAttribute("aria-hidden", "true");
+      const fermer = button("cm-pilule-btn", "", () => this.plugin.fermerCardMaker(), "x");
+      fermer.setAttribute("aria-label", "Fermer Card Maker");
+      fermer.title = "Fermer Card Maker";
+      pilule.appendChild(git);
+      pilule.appendChild(separateur);
+      pilule.appendChild(fermer);
+      utilitaire.appendChild(pilule);
+      dock.appendChild(utilitaire);
+      const barre = h("div", "cm-dock-actions");
+      for (const action of actions) barre.appendChild(action);
+      dock.appendChild(barre);
+      shell.appendChild(dock);
+      return dock;
     }
 
     renderGrid(shell) {
@@ -2338,6 +2444,7 @@ function createPlugin(CoreInput, obsidianInput) {
       search.addEventListener("input", () => {
         this.filters.search = search.value;
         this.renderGridBody();
+        this.majSousTitreGrille();
       });
       toolbar.appendChild(search);
 
@@ -2345,11 +2452,14 @@ function createPlugin(CoreInput, obsidianInput) {
       for (const field of FILTER_FIELDS) {
         const select = h("select", "cm-filter");
         select.setAttribute("aria-label", field.label);
-        const empty = h("option", "", field.label + " : tous");
+        const sansCeFiltre = Object.assign({}, this.filters, { [field.key]: "" });
+        const totalSans = applyFilters(this.cards, sansCeFiltre).length;
+        const empty = h("option", "", field.label + " : tous (" + totalSans + ")");
         empty.value = "";
         select.appendChild(empty);
+        const comptes = filterOptionCounts(this.cards, this.filters, field.key);
         for (const value of filterOptions(this.cards, field.key)) {
-          const option = h("option", "", value);
+          const option = h("option", "", value + " (" + comptes[value] + ")");
           option.value = value;
           option.selected = this.filters[field.key] === value;
           select.appendChild(option);
@@ -2362,10 +2472,13 @@ function createPlugin(CoreInput, obsidianInput) {
       }
       const questionSelect = h("select", "cm-filter");
       questionSelect.setAttribute("aria-label", "Questions ouvertes");
+      const comptesQuestions = questionOptionCounts(this.cards, this.filters);
+      const totalQuestions = applyFilters(
+        this.cards, Object.assign({}, this.filters, { questions: "" })).length;
       for (const [value, label] of [
-        ["", "Questions : toutes"],
-        ["avec", "Avec questions ouvertes"],
-        ["sans", "Sans question ouverte"],
+        ["", "Questions : toutes (" + totalQuestions + ")"],
+        ["avec", "Avec questions ouvertes (" + comptesQuestions.avec + ")"],
+        ["sans", "Sans question ouverte (" + comptesQuestions.sans + ")"],
       ]) {
         const option = h("option", "", label);
         option.value = value;
@@ -2385,25 +2498,32 @@ function createPlugin(CoreInput, obsidianInput) {
       shell.appendChild(body);
       this.fillGridBody(body);
 
-      const dock = h("nav", "cm-dock");
-      dock.appendChild(
+      this.renderDock(shell, [
         button("", "Réinitialiser les filtres", () => {
           this.filters = emptyFilters();
           this.render();
-        })
-      );
-      dock.appendChild(
+        }, "filter"),
         button("cm-btn-primary", "Exporter la planche", () => {
           this.plugin.exportSheet(this.filteredCards());
-        })
-      );
-      shell.appendChild(dock);
+        }, "export"),
+      ]);
 
       if (this.gridScroll) {
         requestAnimationFrame(() => {
           this.contentEl.scrollTop = this.gridScroll;
         });
       }
+    }
+
+    majSousTitreGrille() {
+      const sub = this.contentEl.querySelector("#cm-header-subtitle");
+      if (!sub) return;
+      const counts = counters(this.filteredCards());
+      const all = counters(this.cards);
+      sub.textContent =
+        counts.total + " sur " + all.total + " cartes · " +
+        counts.questions + " question" + (counts.questions > 1 ? "s" : "") +
+        " ouverte" + (counts.questions > 1 ? "s" : "");
     }
 
     renderGridBody() {
@@ -2435,7 +2555,7 @@ function createPlugin(CoreInput, obsidianInput) {
         item.setAttribute("role", "button");
         item.tabIndex = 0;
         item.setAttribute("aria-label", "Ouvrir " + (card.titre || card.id || card.path));
-        item.appendChild(this.renderFace(card, false));
+        item.appendChild(this.renderFace(card));
         // Legende hors face : id, titre, compteur de questions.
         const caption = h("div", "cm-caption");
         caption.appendChild(
@@ -2464,7 +2584,7 @@ function createPlugin(CoreInput, obsidianInput) {
     openDetail(path) {
       this.gridScroll = this.contentEl.scrollTop;
       this.selectedPath = path;
-      this.editing = this.mode === "X06"; // X06 : formulaire d'abord.
+      this.editing = true; // Formulaire d'abord, seule methode.
       this.focusField = null;
       this.render();
       this.contentEl.scrollTop = 0;
@@ -2515,12 +2635,7 @@ function createPlugin(CoreInput, obsidianInput) {
         );
       }
 
-      body.appendChild(this.renderFace(card, !this.editing));
-      if (this.mode === "X01" && !this.editing) {
-        body.appendChild(
-          h("div", "cm-hint", "Touchez le titre, le texte ou la saveur pour modifier ce champ.")
-        );
-      }
+      body.appendChild(this.renderFace(card));
 
       // Metadonnees et questions : toujours hors face.
       const meta = h("dl", "cm-meta");
@@ -2563,20 +2678,19 @@ function createPlugin(CoreInput, obsidianInput) {
       if (this.editing) body.appendChild(this.renderForm(card));
 
       const approved = /approuv|approved/i.test(card.statut || "");
-      const dock = h("nav", "cm-dock");
-      dock.appendChild(button("", "← Grille", () => this.backToGrid()));
+      const actions = [button("", "Grille", () => this.backToGrid(), "back")];
       if (this.editing) {
-        dock.appendChild(
+        actions.push(
           button("", "Annuler", () => {
             this.editing = false;
             this.render();
           })
         );
-        dock.appendChild(
-          button("cm-btn-primary", "Voir le diff", () => this.submitForm(card))
+        actions.push(
+          button("cm-btn-primary", "Voir le diff", () => this.submitForm(card), "check")
         );
       } else {
-        dock.appendChild(button("", "Modifier", () => this.openEdit(null)));
+        actions.push(button("", "Modifier", () => this.openEdit(null), "edit"));
         const approve = button(
           "cm-btn-primary",
           approved ? "Déjà approuvée" : "Approuver",
@@ -2584,12 +2698,13 @@ function createPlugin(CoreInput, obsidianInput) {
             if (approved) return;
             this.pendingApproval = true;
             this.render();
-          }
+          },
+          "check"
         );
         approve.disabled = approved;
-        dock.appendChild(approve);
+        actions.push(approve);
       }
-      shell.appendChild(dock);
+      this.renderDock(shell, actions);
     }
 
     fieldRow(label, input) {
@@ -2985,21 +3100,14 @@ function createPlugin(CoreInput, obsidianInput) {
         );
 
       new Setting(containerEl)
-        .setName("Mode d'édition par défaut")
+        .setName("Quitter et panneau Git")
         .setDesc(
-          "X01 : grandes zones tactiles sur le titre, le texte et la saveur, seulement " +
-            "quand le champ est sans ambiguïté. X06 : formulaire d'abord, aucune zone sur la face."
-        )
-        .addDropdown((dropdown) =>
-          dropdown
-            .addOption("X01", "X01, grandes zones tactiles")
-            .addOption("X06", "X06, formulaires d'abord")
-            .setValue(this.plugin.settings.mode)
-            .onChange(async (value) => {
-              this.plugin.settings.mode = value;
-              await this.plugin.saveSettings();
-              this.plugin.refreshViews();
-            })
+          "Deux commandes a ajouter a la barre de navigation native, " +
+            "Reglages, Interface, Navigation, Ajouter une commande : " +
+            "Fermer Card Maker, qui ferme proprement la vue et restaure " +
+            "les boutons natifs, et Panneau de droite, onglet Git. Elles " +
+            "sont aussi dans le menu Plus d'options de la vue. Git et X " +
+            "ont en plus leur pilule visible dans le dock bas."
         );
     }
   }
@@ -3019,6 +3127,16 @@ function createPlugin(CoreInput, obsidianInput) {
         id: "open-card-maker",
         name: "Ouvrir la grille des cartes",
         callback: () => this.activateView(),
+      });
+      this.addCommand({
+        id: "fermer-card-maker",
+        name: "Fermer Card Maker",
+        callback: () => this.fermerCardMaker(),
+      });
+      this.addCommand({
+        id: "panneau-droit-git",
+        name: "Panneau de droite, onglet Git",
+        callback: () => this.ouvrirPanneauDroitGit(),
       });
       this.addCommand({
         id: "export-card-sheet",
@@ -3042,14 +3160,34 @@ function createPlugin(CoreInput, obsidianInput) {
           if (file && this.isCardPath(file.path)) refresh();
         })
       );
+      this.registerEvent(this.app.workspace.on("active-leaf-change",
+        () => this.majChrome()));
+      this.registerEvent(this.app.workspace.on("layout-change", () => {
+        for (const feuille of
+            this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+          if (feuille.view && feuille.view.appliquerGeometrie) {
+            feuille.view.appliquerGeometrie();
+          }
+        }
+        this.majChrome();
+      }));
+      this.restaurerNavigationNative();
+      this.app.workspace.onLayoutReady(() => this.majChrome());
+    }
+
+    onunload() {
+      this.retirerChrome();
     }
 
     async loadSettings() {
       const saved = (await this.loadData()) || {};
-      this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
-      if (this.settings.mode !== "X06") this.settings.mode = "X01";
-      if (!this.settings.cardsFolder) this.settings.cardsFolder = "Cartes";
-      this.settings.writeEnabled = this.settings.writeEnabled === true;
+      // Seuls les reglages actuels sont gardes : un ancien champ
+      // obsolete dans data.json est ignore, puis retire a la
+      // prochaine sauvegarde.
+      this.settings = {
+        cardsFolder: saved.cardsFolder || DEFAULT_SETTINGS.cardsFolder,
+        writeEnabled: saved.writeEnabled === true,
+      };
     }
 
     async saveSettings() {
@@ -3092,6 +3230,303 @@ function createPlugin(CoreInput, obsidianInput) {
       }
     }
 
+    // ---------------------------------------------------------------
+    // Chrome Obsidian, patterns de l'explorateur de lectures.
+    // Quand Card Maker est la feuille active, une classe sur body
+    // masque le titre de l'en-tete et la barre du bas web, styles.css,
+    // et la navigation native 1.16 est masquee en meilleur effort.
+    // Aucun controle essentiel ne depend de ce masquage : le dock bas
+    // a marge de coin 18 px et l'en-tete de la vue vivent hors des
+    // zones natives. Tout est restaure des que la feuille active
+    // change, que la vue se ferme ou que le plugin se decharge.
+    // L'heure et la batterie, barre de statut native, ne sont jamais
+    // touchees.
+    // ---------------------------------------------------------------
+
+    vueActiveEstCardMaker() {
+      const feuille = this.app.workspace.activeLeaf;
+      return Boolean(feuille && feuille.view &&
+        feuille.view.getViewType &&
+        feuille.view.getViewType() === VIEW_TYPE);
+    }
+
+    documentPrincipal() {
+      const feuille = this.app.workspace.activeLeaf;
+      const element = feuille && feuille.view && feuille.view.contentEl;
+      const conteneur = element || this.app.workspace.containerEl;
+      return (conteneur && conteneur.ownerDocument) ||
+        (typeof document !== "undefined" ? document : null);
+    }
+
+    ficheOuverte() {
+      for (const feuille of
+          this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        if (feuille.view && feuille.view.selectedPath) return true;
+      }
+      return false;
+    }
+
+    majChrome() {
+      this.installerObservateurChromeNatif();
+      const actif = this.vueActiveEstCardMaker();
+      const doc = this.documentPrincipal();
+      if (doc && doc.body) doc.body.classList.toggle(CLASSE_ACTIF, actif);
+      if (actif) this.masquerNavigationNative();
+      else this.restaurerNavigationNative();
+    }
+
+    navigationNativeMasquee() {
+      const doc = this.documentPrincipal();
+      return Boolean(doc && doc.body &&
+        doc.body.classList.contains("is-hidden-nav"));
+    }
+
+    installerObservateurChromeNatif() {
+      if (this.observateurChromeNatif) return;
+      const doc = this.documentPrincipal();
+      const win = doc && doc.defaultView;
+      if (!win || typeof win.MutationObserver !== "function") return;
+      this.observateurChromeNatif = new win.MutationObserver(() => {
+        if (!this.vueActiveEstCardMaker()) return;
+        if (this.navigationNativeMasquee()) {
+          this.navMasqueeParNous = true;
+          this.navReveleeParUtilisateur = false;
+          this.annulerRemasquageNavigation();
+        } else if (this.navMasqueeParNous ||
+            this.navReveleeParUtilisateur) {
+          // Tap qui revele les boutons Obsidian : remasquer apres
+          // deux frames, reprises bornees, comme l'explorateur.
+          this.navReveleeParUtilisateur = true;
+          this.planifierMasquageDeuxFrames(0);
+        }
+      });
+      this.observateurChromeNatif.observe(doc.body,
+        { attributes: true, attributeFilter: ["class"] });
+    }
+
+    annulerRemasquageNavigation() {
+      this.navGenerationMasquage =
+        (this.navGenerationMasquage || 0) + 1;
+      const doc = this.documentPrincipal();
+      const win = doc && doc.defaultView;
+      for (const minuteur of this.navMinuteursMasquage || []) {
+        if (win) win.clearTimeout(minuteur);
+      }
+      this.navMinuteursMasquage = [];
+    }
+
+    // Interruptions a ne pas combattre : modale, menu, tiroir lateral
+    // ou clavier ouvert hors fiche. Fiche ouverte, on tente quand
+    // meme : le X natif rond au-dessus du clavier ferme le clavier,
+    // aucun plugin ne peut le retirer, hideNavigation ne vise que
+    // la navigation.
+    interruptionChromeNative() {
+      const doc = this.documentPrincipal();
+      if (doc && doc.querySelector &&
+          doc.querySelector(".modal-container, .menu, " +
+            ".workspace-drawer.is-open")) return true;
+      const win = doc && doc.defaultView;
+      const vv = win && win.visualViewport;
+      const clavier = Boolean(vv && win.innerHeight &&
+        win.innerHeight - vv.height > 120);
+      return clavier && !this.ficheOuverte();
+    }
+
+    planifierMasquageNavigation(delai, tentative) {
+      const generation = this.navGenerationMasquage || 0;
+      const doc = this.documentPrincipal();
+      const win = doc && doc.defaultView;
+      if (!win) return;
+      const minuteur = win.setTimeout(() => {
+        this.navMinuteursMasquage =
+          (this.navMinuteursMasquage || [])
+            .filter((m) => m !== minuteur);
+        if (generation !== (this.navGenerationMasquage || 0)) return;
+        this.executerMasquageNavigation(tentative || 0);
+      }, Math.max(0, delai || 0));
+      this.navMinuteursMasquage = this.navMinuteursMasquage || [];
+      this.navMinuteursMasquage.push(minuteur);
+    }
+
+    // Deux frames avant hideNavigation : appeler pendant le toucher
+    // ou le changement de classe peut etre ignore par Obsidian.
+    planifierMasquageDeuxFrames(tentative) {
+      const generation = this.navGenerationMasquage || 0;
+      const doc = this.documentPrincipal();
+      const win = doc && doc.defaultView;
+      const partir = () => {
+        if (generation !== (this.navGenerationMasquage || 0)) return;
+        this.executerMasquageNavigation(tentative || 0);
+      };
+      if (win && typeof win.requestAnimationFrame === "function") {
+        win.requestAnimationFrame(() =>
+          win.requestAnimationFrame(partir));
+      } else {
+        this.planifierMasquageNavigation(32, tentative);
+      }
+    }
+
+    // Obsidian 1.16, interface native hors webview : aucune API
+    // publique pour masquer les boutons. Route interne
+    // mobileNavbar.hideNavigation, feature detectee, seulement quand
+    // notre vue est active, verifiee par is-hidden-nav, reprises a
+    // 250, 600 et 1200 ms, plafond anti-boucle, liberation a la
+    // sortie.
+    masquerNavigationNative() {
+      if (!this.vueActiveEstCardMaker()) return;
+      const doc = this.documentPrincipal();
+      if (!doc || !doc.body.classList.contains("has-native-chrome")) return;
+      if (this.navigationNativeMasquee()) {
+        this.navMasqueeParNous = true;
+        this.navReveleeParUtilisateur = false;
+        this.annulerRemasquageNavigation();
+        return;
+      }
+      this.planifierMasquageDeuxFrames(0);
+    }
+
+    executerMasquageNavigation(tentative) {
+      if (!this.vueActiveEstCardMaker()) return;
+      const doc = this.documentPrincipal();
+      if (!doc || !doc.body.classList.contains("has-native-chrome")) return;
+      if (this.navigationNativeMasquee()) {
+        this.navMasqueeParNous = true;
+        this.navReveleeParUtilisateur = false;
+        return;
+      }
+      if (this.interruptionChromeNative()) {
+        this.planifierMasquageNavigation(700, tentative);
+        return;
+      }
+      const maintenant = Date.now();
+      this.navTentativesMasquage = (this.navTentativesMasquage || [])
+        .filter((x) => maintenant - x < 10000);
+      if (this.navTentativesMasquage.length >= 12) {
+        this.planifierMasquageNavigation(
+          Math.max(250, 10000 - (maintenant -
+            this.navTentativesMasquage[0])), 0);
+        return;
+      }
+      const barre = this.app.mobileNavbar;
+      if (!barre || typeof barre.hideNavigation !== "function") return;
+      this.navTentativesMasquage.push(maintenant);
+      try {
+        barre.hideNavigation();
+      } catch (e) { /* API interne absente ou changee. */ }
+      const generation = this.navGenerationMasquage || 0;
+      const win = doc.defaultView;
+      if (!win) return;
+      const minuteur = win.setTimeout(() => {
+        this.navMinuteursMasquage =
+          (this.navMinuteursMasquage || [])
+            .filter((m) => m !== minuteur);
+        if (generation !== (this.navGenerationMasquage || 0) ||
+            !this.vueActiveEstCardMaker()) return;
+        if (this.navigationNativeMasquee()) {
+          this.navMasqueeParNous = true;
+          this.navReveleeParUtilisateur = false;
+        } else {
+          const delais = [250, 600, 1200];
+          if (tentative < delais.length) {
+            this.planifierMasquageNavigation(
+              delais[tentative], tentative + 1);
+          }
+        }
+      }, 180);
+      this.navMinuteursMasquage = this.navMinuteursMasquage || [];
+      this.navMinuteursMasquage.push(minuteur);
+    }
+
+    restaurerNavigationNative() {
+      this.annulerRemasquageNavigation();
+      this.navTentativesMasquage = [];
+      this.navReveleeParUtilisateur = false;
+      if (!this.navMasqueeParNous &&
+          !this.navigationNativeMasquee()) return;
+      this.navMasqueeParNous = false;
+      const barre = this.app.mobileNavbar;
+      try {
+        if (barre && typeof barre.restoreNavigation === "function") {
+          barre.restoreNavigation();
+        }
+      } catch (e) { /* API interne absente ou changee, rien a faire. */ }
+    }
+
+    // Quitter proprement : detach de la feuille, onClose fait le
+    // menage et restaure la navigation native.
+    fermerCardMaker(feuille) {
+      const cible = feuille ||
+        this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
+      this.restaurerNavigationNative();
+      if (cible && typeof cible.detach === "function") cible.detach();
+      this.majChrome();
+    }
+
+    remplirMenuCardMaker(menu, feuille) {
+      menu.addItem((item) => item
+        .setTitle("Fermer Card Maker")
+        .setIcon("x")
+        .onClick(() => this.fermerCardMaker(feuille)));
+      menu.addItem((item) => item
+        .setTitle("Panneau de droite, onglet Git")
+        .setIcon("git-branch")
+        .onClick(() => this.ouvrirPanneauDroitGit()));
+    }
+
+    executerCommande(id) {
+      try {
+        const commandes = this.app.commands;
+        if (commandes &&
+            typeof commandes.executeCommandById === "function") {
+          return Boolean(commandes.executeCommandById(id));
+        }
+      } catch (e) { /* commande absente ou renommee. */ }
+      return false;
+    }
+
+    // Panneau de droite sur l'onglet Git : feuille Git existante
+    // revelee si detectable, sinon commande du plugin Git si
+    // presente, sinon bascule du panneau de droite. Tout est
+    // feature detecte, aucun identifiant suppose obligatoire.
+    ouvrirPanneauDroitGit() {
+      const espace = this.app.workspace;
+      for (const type of ["git-view", "source-control",
+          "obsidian-git-view"]) {
+        const feuilles = espace.getLeavesOfType(type);
+        if (feuilles.length) {
+          const droite = espace.rightSplit;
+          if (droite && typeof droite.expand === "function") {
+            try { droite.expand(); } catch (e) { /* deja ouvert. */ }
+          }
+          espace.revealLeaf(feuilles[0]);
+          return;
+        }
+      }
+      for (const id of ["obsidian-git:open-git-view",
+          "obsidian-git:open-view", "git:open-view"]) {
+        if (this.executerCommande(id)) return;
+      }
+      const droite = espace.rightSplit;
+      if (droite && typeof droite.expand === "function" &&
+          droite.collapsed) {
+        try { droite.expand(); return; } catch (e) { /* repli. */ }
+      }
+      if (this.executerCommande("app:toggle-right-sidebar")) return;
+      if (droite && typeof droite.toggle === "function") {
+        try { droite.toggle(); } catch (e) { /* rien de plus. */ }
+      }
+    }
+
+    retirerChrome() {
+      if (this.observateurChromeNatif) {
+        this.observateurChromeNatif.disconnect();
+        this.observateurChromeNatif = null;
+      }
+      this.restaurerNavigationNative();
+      const doc = this.documentPrincipal();
+      if (doc && doc.body) doc.body.classList.remove(CLASSE_ACTIF);
+    }
+
     async activateView() {
       const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE);
       if (existing.length) {
@@ -3131,3 +3566,15 @@ function createPlugin(CoreInput, obsidianInput) {
 module.exports = createPlugin(Core);
 module.exports.Core = Core;
 module.exports.createPlugin = createPlugin;
+module.exports.internals = {
+  DEFAULT_SETTINGS,
+  parseCardContent,
+  applyFilters,
+  filterOptions,
+  filterOptionCounts,
+  questionOptionCounts,
+  counters,
+  emptyFilters,
+  buildUpdatedContent,
+  diffLines,
+};

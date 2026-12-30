@@ -99,8 +99,11 @@ the table above.
   notes, subfolders included. Default: `Cartes`.
 - **Écriture activée** (writing enabled): off by default. While it is off,
   you can browse, draft edits and preview diffs, but nothing is written.
-- **Mode d'édition par défaut** (default editing mode): `X01` or `X06`.
-  Default: `X01`. The mode can also be switched from the view header.
+- **Quitter et panneau Git** (quit and Git panel): two commands,
+  "Fermer Card Maker" and "Panneau de droite, onglet Git", that you can
+  add to the native navigation bar in Settings, Interface, Navigation.
+  They also live in the view menu, and as a Git and close pill in the
+  bottom dock.
 
 ## Reviewing, approving and editing
 
@@ -114,14 +117,9 @@ If the card still has open questions, the confirmation names each one
 before you approve. Approving sets `statut` to `approved` (or `approuvée`
 when the current status is in French).
 
-Two editing modes:
-
-- **X01, large touch zones.** On the card sheet, tapping the title area,
-  the text area or the flavor area opens the form focused on that field.
-  Only these three unambiguous zones exist. Nothing else on the face is
-  tappable, and no status or button is drawn on the face.
-- **X06, forms first.** The form is shown right away and there is no touch
-  zone on the face at all.
+Editing is forms first, the only method: opening a card shows the form
+right away, and there is no touch zone on the face at all. Nothing on
+the face is tappable, and no status or button is drawn on the face.
 
 The form edits status, `points_action`, `cout`, `age`, `tag`,
 `deblocage`, `choix_chantier` (one choice per line), card text and flavor
@@ -157,10 +155,17 @@ scale before any definitive print run.
 - **Mobile web view.** On iPhone and iPad the plugin runs inside
   Obsidian's WKWebView. Rendering and touch behavior there can differ
   from desktop Chromium, and only testing on the real device settles it.
-- **Gestures and keyboard.** The X01 touch zones are large and few, but
-  gesture feel, scroll interplay and the on-screen keyboard pushing the
-  form around can only be judged with a finger on the device. X06 exists
-  as the form-first fallback if zones feel wrong.
+- **Gestures and keyboard.** Gesture feel, scroll interplay and the
+  on-screen keyboard pushing the form around can only be judged with a
+  finger on the device.
+- **Native interface.** On Obsidian 1.16 with the native interface, the
+  top and bottom buttons live outside the web view. Card Maker hides
+  the view title, makes the header band transparent, and asks Obsidian
+  to hide its navigation while the view is active, best effort only:
+  there is no public API for this. No essential control depends on the
+  hiding succeeding. Actions live in a bottom dock with an 18 px corner
+  margin, with a Git and close pill on the right, and nothing essential
+  sits under the Dynamic Island.
 - **Printing.** See the print limits above. The HTML sheet is a proofing
   and home printing aid, not a print production file.
 - **Frontmatter subset.** The parser covers scalars, inline lists and
