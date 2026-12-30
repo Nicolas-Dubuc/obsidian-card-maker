@@ -1,6 +1,6 @@
 "use strict";
 /*
- * Module partage obsidian-mobile-commun : moteur de filtres a chips.
+ * Module partage obsidian-iphone-utils : moteur de filtres a chips.
  * Multi-choix OU dans une famille, ET entre familles, recherche
  * sans accents ni casse. Le compte affiche sur un chip egale le
  * compte resultant si on bascule ce chip, les autres familles et

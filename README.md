@@ -2,11 +2,17 @@
 
 Card Maker is an Obsidian plugin for people who design cards as Markdown
 notes, one note per card. Four tabs in a bottom glass dock organize the
-work: Aperçu (counters with drill down), Cartes (grid), Sets (progress
-per set) and Révision (the review queue, rightmost and the opening
-view). Opening a card shows a fixed sheet with Face, Modifier and
-Questions segments, previous and next navigation, and an approve or
-send back action at thumb height. The card face is rendered from the
+work: Aperçu (statistics by grouping, card counts and average cost
+with its denominator, drill down to filtered cards), Cartes (one row
+per card with the card face as thumbnail, grid as a secondary view),
+Sets (progress per set) and En cours (cards to review plus cards with
+pending questions, no duplicates, rightmost and the opening view).
+Opening a card shows a fixed sheet with Face, Modifier and Questions
+segments, previous and next navigation, and an approve or send back
+action at thumb height. A pending question is shown one at a time
+with a chat box at the bottom of the sheet, Enter sends, and the
+answer is written into the note with explicit attribution, after a
+diff, only when writing is enabled in settings. The card face is rendered from the
 note data, and the same rendering is reused for an HTML sheet export.
 
 The plugin works on desktop and mobile. It makes no network calls: your
@@ -117,18 +123,23 @@ question with `- Statut : ouverte` and `- Source :` bullets, and
 
 ## Reviewing, approving and editing
 
-Révision is the opening view: cards with `statut: a_reviser` first, then
-cards with open questions, no duplicates, ordered by id, with your
-position in the queue. Cartes is a two column grid with a uniform face
-slot, full titles, and at most two badges per card. Sets shows approval
-progress per set. Aperçu shows counters with denominators for status,
-shape, age, workshop, characteristic and questions, computed on the
-currently filtered cards. Tapping a set or an Aperçu row sets that
-filter and jumps to Cartes.
+En cours is the opening view: cards with `statut: a_reviser` first, then
+cards with pending questions, no duplicates, ordered by id, with your
+position in the queue and the card face as a row thumbnail. Cartes is
+one row per card by default, face thumbnail, full title, metadata and
+colored status, with a two column grid as a secondary view. Sets shows
+approval progress per set. Aperçu shows, per grouping (status, set,
+shape, age, workshop, department, characteristic, questions, action
+points, cost, passive, mandatory, persistent), the card count with its
+denominator and the average cost over the cards that carry a `cout`
+field, with that denominator too, computed on the currently filtered
+cards. Tapping a set or an Aperçu row sets that filter and jumps to
+Cartes.
 
 Filters live in a panel that opens upward from the utility row: chip
 families (status, set, shape, age, workshop, characteristic, questions,
-mandatory, persistent), multi choice with OR inside a family and AND
+mandatory, persistent, department, action points, cost, passive),
+multi choice with OR inside a family and AND
 between families, plus search over name, id, text, flavor, tag and
 questions, accent and case insensitive. The count on a chip equals the
 resulting count if you toggle that chip. A tap on empty space toggles
@@ -163,14 +174,25 @@ button stays disabled with the reason written next to it.
 
 ## Shared modules
 
-The native chrome handling, the SVG icon family and the chip filter
-engine are generic modules shared with a sibling plugin. They live in
-`src/shared/` as a vendored copy of the public utility repository
-`Nicolas-Dubuc/obsidian-mobile-commun`, pinned in `src/shared/VERSION`.
-BRAT installs a single `main.js`, so `build.py` bundles the shared
-modules, the rendering engine in `src/core.js` and the interface in
-`src/ui.js` into that one file. There is no runtime sharing between
-plugins.
+The whole mobile interface chrome is generic modules shared with a
+sibling plugin, debugged there first and consumed here rather than
+reimplemented: native chrome handling with the full gesture, the SVG
+icon family, the chip filter engine, the tab dock and utility row,
+the filter panel, list rows, the fixed sheet and sliding segmented
+control, the thumb chat bar, wikilink autocomplete, and surgical
+writing with its hash guard. Eight modules live in `src/shared/` as a
+vendored copy of the utility repository
+`Nicolas-Dubuc/obsidian-iphone-utils`, pinned in `src/shared/VERSION`
+and synchronized by `scripts/sync-shared.py`, which fails loudly if a
+vendored copy diverges. BRAT installs a single `main.js`, so
+`build.py` bundles the shared modules in the documented order, the
+rendering engine in `src/core.js` and the interface in `src/ui.js`
+into that one file, and prepends the shared `commun.css`, palette in
+variables, to the plugin styles. Card Maker selects its orange and
+forest green palette with `data-omc-palette="cartes"` on the view
+root. There is no runtime sharing between plugins. What stays local
+is card business only: the four views, fields by shape, vocabulary,
+pending questions, diff and approval, and the vault asset loader.
 
 ## HTML sheet export
 

@@ -1,6 +1,6 @@
 "use strict";
 /*
- * Module partage obsidian-mobile-commun : icones SVG inline.
+ * Module partage obsidian-iphone-utils : icones SVG inline.
  * Une seule famille : viewBox 0 0 24 24, fill none, stroke
  * currentColor, trait 2, bouts et jointures arrondis. La couleur
  * vient du bouton, jamais codee dans l'icone. Copie vendoree,
@@ -43,6 +43,8 @@ const IconesPartagees = (() => {
       '<path d="M9.5 9a2.5 2.5 0 1 1 3.4 2.3c-.8.3-.9 1-.9 1.7"/>' +
       '<circle cx="12" cy="17.5" r="0.5" fill="currentColor"/>',
     face: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6"/>',
+    envoyer: '<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
   };
 
   function svg(name, taille) {

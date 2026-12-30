@@ -1,9 +1,13 @@
-/* Card Maker : styles du plugin. Prefixe cm- partout.
-   Navigation reprise de l'explorateur de lectures : dock bas en
-   pilule verre, rangee utilitaire filtres a gauche et pilule Git
-   et X a droite, panneau filtres vers le haut, fiche fixe.
-   Palette orange et vert foret sur anthracite, zero degrade,
-   titres complets sans troncature. La face de la carte garde ses
+/* Card Maker : styles propres du plugin, metier cartes seulement.
+   Les composants partages (dock, rangee utilitaire, panneau
+   filtres, chips, rangees, fiche, segmente, chat, autocomplete)
+   vivent dans src/shared/commun.css, concatene avant ce fichier
+   par build.py, classes omc- et palette en variables --omc-*,
+   data-omc-palette="cartes" pose sur la racine de la vue :
+   orange et vert foret sur anthracite, zero degrade, titres
+   complets sans troncature. Ici : feuille Obsidian, face de
+   carte, grille, sets, apercu stats, formulaire selon la forme,
+   questions pending, diff et dialogues. La face garde ses
    couleurs propres, dessinees par le moteur, hors palette. */
 
 .workspace-leaf.card-maker-feuille,
@@ -33,7 +37,8 @@ body.card-maker-actif
 
 /* Barre du bas Obsidian masquee dans la vue, interface web
    seulement. Le natif 1.16 est hors webview : hideNavigation en
-   meilleur effort, aucun controle essentiel n'en depend. */
+   meilleur effort par le module partage, aucun controle
+   essentiel n'en depend. */
 body.is-phone:not(.has-native-chrome) .mobile-navbar {
   transition: opacity 0.25s ease, visibility 0.25s ease;
 }
@@ -71,421 +76,61 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   --cm-rouge: #e06c5a;
   --cm-verre: rgba(45, 49, 54, 0.72);
   --marge-coin: 18px;
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   min-height: 100%;
   max-width: 100%;
   overflow-x: hidden;
-  color: var(--cm-texte);
-  background: var(--cm-fond);
-  color-scheme: dark;
   font-size: var(--font-ui-medium, 15px);
 }
 
-.cm-shell *,
-.cm-shell *::before,
-.cm-shell *::after {
-  box-sizing: border-box;
-}
-
-.cm-shell button {
-  font: inherit;
-  color: inherit;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-.cm-shell button:focus-visible,
-.cm-shell input:focus-visible,
-.cm-shell select:focus-visible,
-.cm-shell textarea:focus-visible {
-  outline: 2px solid var(--cm-orange-clair);
-  outline-offset: 2px;
-}
-
-/* En-tete compact, contenu des y68 sous l'ilot, aucun controle
-   essentiel en haut. */
-.cm-header {
-  padding: 10px 14px 6px;
-  padding-top: calc(10px + var(--cm-reserve-haut, 0px));
-}
-.cm-header-title {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.cm-header-subtitle {
-  font-size: 12.5px;
-  line-height: 1.35;
-  color: var(--cm-texte-doux);
-  overflow-wrap: anywhere;
-}
-
-.cm-liste {
-  padding: 8px 14px 172px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.cm-empty {
-  padding: 28px 18px;
-  text-align: center;
-  color: var(--cm-texte-doux);
-  line-height: 1.45;
-}
-
-/* Boutons generiques */
-.cm-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 10px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--cm-bord);
-  background: var(--cm-surface);
-  color: var(--cm-texte);
-  font-size: 15px;
-  line-height: 1.2;
-  cursor: pointer;
-}
-.cm-btn:active { background: var(--cm-surface-2); }
-.cm-btn:disabled { opacity: 0.45; cursor: default; }
-.cm-btn-ghost { background: transparent; border-color: transparent; }
-.cm-btn-rond { border-radius: 999px; padding: 10px; }
-.cm-icon { display: inline-flex; flex: 0 0 auto; }
-.cm-icon svg { display: block; }
-
-/* Pastilles */
-.cm-pastille {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--cm-bord);
-  background: var(--cm-surface-2);
-  color: var(--cm-texte);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-.cm-pastille-statut-approuvee {
+/* Pastilles metier, variantes du composant partage. */
+.omc-pastille-statut-approuvee {
   background: var(--cm-vert-doux);
   color: var(--cm-vert-pale);
   border-color: var(--cm-vert);
 }
-.cm-pastille-statut-a_reviser {
+.omc-pastille-statut-a_reviser,
+.omc-pastille-questions {
   background: var(--cm-orange-doux);
   color: var(--cm-orange-pale);
   border-color: var(--cm-orange-vif);
 }
-.cm-pastille-statut-confirmee {
+.omc-pastille-statut-confirmee {
   background: var(--cm-surface-2);
   color: var(--cm-texte-doux);
 }
-.cm-pastille-questions {
-  background: var(--cm-orange-doux);
-  color: var(--cm-orange-pale);
-  border-color: var(--cm-orange-vif);
-}
-.cm-badge-compteur {
-  position: absolute;
-  top: 2px;
-  right: 6px;
-  min-width: 19px;
-  height: 19px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--cm-orange);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 19px;
-  text-align: center;
-}
 
-/* Rangee utilitaire et dock onglets : fixed, le conteneur ne capte
-   aucun toucher, seuls les controles le font. */
-.cm-rangee-utilitaire {
-  position: fixed;
-  left: 14px;
-  right: 14px;
-  bottom: 92px;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  pointer-events: none;
-  transition: opacity 0.28s ease, transform 0.28s ease, visibility 0.28s;
-}
-.cm-utilitaire-gauche {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-}
-.cm-pilule-verre,
-.cm-pilule-git-x {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--cm-bord);
-  border-radius: 999px;
-  background: var(--cm-verre);
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-}
-.cm-btn-filtres {
-  position: relative;
-  min-height: 44px;
-  padding: 10px 16px;
-  gap: 7px;
-  font-size: 14.5px;
+/* Bascule liste et grille dans la rangee utilitaire partagee. */
+.cm-btn-vue-cartes {
+  min-height: 46px;
+  padding: 8px 14px;
   font-weight: 600;
-  cursor: pointer;
-}
-.cm-btn-filtres .cm-badge-compteur { top: -6px; right: -4px; }
-.cm-utilitaire-gauche .cm-btn-rond {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  justify-content: center;
-  cursor: pointer;
-}
-.cm-pilule-git-x { padding: 3px; }
-.cm-pilule-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--cm-texte);
-  cursor: pointer;
-}
-.cm-pilule-btn:active { background: var(--cm-surface-2); }
-.cm-pilule-separateur {
-  width: 1px;
-  height: 24px;
-  background: var(--cm-bord);
-}
-
-.cm-dock-onglets {
-  position: fixed;
-  left: 14px;
-  right: 14px;
-  bottom: var(--marge-coin);
-  z-index: 40;
-  display: flex;
-  gap: 4px;
-  padding: 5px;
-  border: 1px solid var(--cm-bord);
-  border-radius: 26px;
-  background: var(--cm-verre);
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
-  transition: opacity 0.28s ease, transform 0.28s ease, visibility 0.28s;
-}
-.cm-onglet {
-  position: relative;
-  flex: 1 1 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 52px;
-  padding: 6px 2px;
-  border: 0;
-  border-radius: 21px;
-  background: transparent;
-  color: var(--cm-texte-doux);
-  cursor: pointer;
-}
-.cm-onglet-icone { display: inline-flex; }
-.cm-onglet-label { font-size: 10.5px; font-weight: 600; line-height: 1.15; }
-.cm-onglet-actif {
-  background: var(--cm-surface-2);
   color: var(--cm-texte);
 }
-.cm-onglet-actif .cm-onglet-icone { color: var(--cm-orange-clair); }
 
-/* Chrome masque par tap vide ou defilement, fondu 0,28 s. */
-.cm-chrome-masque .cm-dock-onglets,
-.cm-chrome-masque .cm-rangee-utilitaire {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translateY(10px);
-}
-.cm-chrome-masque .cm-dock-onglets *,
-.cm-chrome-masque .cm-rangee-utilitaire * {
-  pointer-events: none !important;
-}
-
-/* Panneau filtres vers le haut, depuis la gauche. */
-.cm-panneau-filtres {
-  position: fixed;
-  left: 14px;
-  bottom: 148px;
-  z-index: 41;
-  width: min(374px, calc(100vw - 28px));
-  max-height: calc(100dvh - 230px);
+/* Rangees cartes : miniature egale face a gauche, emplacement
+   uniforme 84 par 112, la face garde ses proportions propres
+   selon la forme. */
+.cm-rangee-carte { align-items: stretch; }
+.cm-rangee-carte .omc-rangee-media {
   display: flex;
-  flex-direction: column;
-  border: 1px solid var(--cm-bord);
-  border-radius: 20px;
-  background: rgba(45, 49, 54, 0.88);
-  backdrop-filter: blur(22px) saturate(1.4);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  align-items: center;
+  justify-content: center;
+}
+.cm-miniature {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
 }
-.cm-panneau-tete {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 12px 8px;
-}
-.cm-recherche {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--cm-bord);
-  border-radius: 999px;
-  background: var(--cm-surface);
-  color: var(--cm-texte-doux);
-}
-.cm-recherche-icone { display: inline-flex; }
-.cm-recherche-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--cm-texte);
-  font-size: 15px;
-  outline: none;
-}
-.cm-panneau-corps {
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 2px 14px 12px;
-}
-.cm-panneau-compte {
-  font-size: 12.5px;
-  color: var(--cm-texte-doux);
-  padding: 4px 0 8px;
-}
-.cm-famille { margin-bottom: 12px; }
-.cm-famille-label {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--cm-texte-doux);
-  margin-bottom: 6px;
-}
-.cm-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-.cm-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 38px;
-  padding: 7px 12px;
-  border: 1px solid var(--cm-bord);
-  border-radius: 999px;
-  background: var(--cm-surface);
-  color: var(--cm-texte);
-  font-size: 14px;
-  cursor: pointer;
-}
-.cm-chip-compte {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--cm-texte-doux);
-}
-.cm-chip-actif {
-  background: var(--cm-orange-doux);
-  border-color: var(--cm-orange-vif);
-  color: var(--cm-orange-pale);
-}
-.cm-chip-actif .cm-chip-compte { color: var(--cm-orange-pale); }
-.cm-chip-zero { opacity: 0.42; }
-.cm-panneau-pied {
-  display: flex;
-  gap: 8px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--cm-bord);
-}
-.cm-btn-panneau {
-  flex: 1 1 0;
-  min-height: 44px;
-  padding: 8px 6px;
-  font-size: 13.5px;
-}
-
-/* Vue Revision : rangees pleine largeur. */
-.cm-rangee {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 64px;
-  padding: 12px 14px;
-  border: 1px solid var(--cm-bord);
-  border-radius: 16px;
-  background: var(--cm-surface);
-  color: var(--cm-texte);
-  text-align: left;
-  cursor: pointer;
-}
-.cm-rangee:active { background: var(--cm-surface-2); }
-.cm-rangee-surlignee {
-  border-color: var(--cm-orange-vif);
-  background: var(--cm-orange-doux);
-}
-.cm-rangee-texte {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.cm-rangee-id {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--cm-orange-clair);
-}
-.cm-rangee-titre {
-  font-size: 15.5px;
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-.cm-rangee-meta { font-size: 12.5px; color: var(--cm-texte-doux); }
-.cm-rangee-pastilles {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
-}
-.cm-rangee-position { font-size: 11.5px; color: var(--cm-texte-doux); }
+.cm-miniature .cm-face-wrap,
+.cm-miniature .cm-face { height: 100%; align-items: center; }
+.cm-miniature .cm-face svg { max-height: 112px; max-width: 84px; }
+.cm-rangee-carte .omc-rangee-sur { color: var(--cm-orange-clair); }
+.cm-rangee-carte .omc-rangee-meta { color: var(--cm-texte-doux); }
 
 /* Vue Cartes : grille 2 colonnes, face uniforme. */
 .cm-grid {
@@ -563,33 +208,40 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 }
 .cm-barre-verte { background: var(--cm-vert); }
 .cm-barre-orange { background: var(--cm-orange-vif); }
+.cm-set-barre { margin-top: 6px; }
 
-/* Vue Sets */
-.cm-set-carte {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  width: 100%;
-  padding: 14px;
+/* Vue Apercu : tuiles resume, rangees nombre et cout moyen
+   avec denominateur, compactes car nombreuses. */
+.cm-apercu-resume {
   border: 1px solid var(--cm-bord);
   border-radius: 16px;
   background: var(--cm-surface);
-  color: var(--cm-texte);
-  text-align: left;
-  cursor: pointer;
-}
-.cm-set-carte:active { background: var(--cm-surface-2); }
-.cm-set-tete {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
-.cm-set-nom { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
-.cm-set-compte { font-size: 12.5px; color: var(--cm-vert-pale); white-space: nowrap; }
-.cm-set-meta { font-size: 12.5px; color: var(--cm-texte-doux); line-height: 1.4; }
-
-/* Vue Apercu */
+.cm-apercu-tuile {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--cm-surface-2);
+}
+.cm-apercu-tuile-valeur {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--cm-orange-pale);
+  overflow-wrap: anywhere;
+}
+.cm-apercu-tuile-label { font-size: 12px; color: var(--cm-texte-doux); }
+.cm-apercu-cout-global {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  color: var(--cm-vert-pale);
+  line-height: 1.4;
+}
 .cm-apercu-section {
   border: 1px solid var(--cm-bord);
   border-radius: 16px;
@@ -614,87 +266,36 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   text-align: left;
   cursor: pointer;
 }
-.cm-apercu-nom { flex: 0 0 118px; font-size: 14px; overflow-wrap: anywhere; }
+.cm-apercu-gauche {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cm-apercu-nom { font-size: 14px; overflow-wrap: anywhere; }
 .cm-apercu-barre { flex: 1 1 auto; }
-.cm-apercu-compte {
+.cm-apercu-droite {
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+}
+.cm-apercu-compte {
   font-size: 12.5px;
   color: var(--cm-texte-doux);
   white-space: nowrap;
 }
+.cm-apercu-cout { font-size: 12px; color: var(--cm-vert-pale); white-space: nowrap; }
 
-/* Fiche fixe, feuille pleine hauteur, aucune transition de hauteur. */
-.cm-fiche {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  background: var(--cm-fond);
-  color: var(--cm-texte);
-  overflow: hidden;
-  overflow-x: hidden;
-}
-.cm-fiche-tete {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 14px 8px;
-  padding-top: calc(10px + var(--cm-reserve-haut, 0px));
-}
-.cm-fiche-titres { flex: 1 1 auto; min-width: 0; }
-.cm-fiche-id { font-size: 12px; font-weight: 700; color: var(--cm-orange-clair); }
-.cm-fiche-titre {
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.cm-fiche-x {
-  flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  justify-content: center;
-  cursor: pointer;
-}
-.cm-segmente {
-  display: flex;
-  gap: 4px;
-  margin: 4px 14px 10px;
-  padding: 4px;
-  border: 1px solid var(--cm-bord);
-  border-radius: 999px;
-  background: var(--cm-surface);
-}
-.cm-segment {
-  position: relative;
-  flex: 1 1 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 42px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--cm-texte-doux);
-  font-size: 14.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.cm-segment .cm-badge-compteur { position: static; }
-.cm-segment-actif {
-  background: var(--cm-orange-doux);
-  color: var(--cm-orange-pale);
-}
-.cm-fiche-scroll {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 4px 14px 110px;
-}
-.cm-fiche-scroll .cm-face svg {
+/* Fiche : reserve basse selon barre actions ou chat, face
+   bornee, metadonnees metier. La fiche elle-meme, son segmente
+   et sa barre d'actions sont les composants partages. */
+.omc-fiche-scroll { padding-bottom: 110px; }
+.omc-fiche:has(.omc-chat) .omc-fiche-scroll { padding-bottom: 248px; }
+.omc-fiche-scroll .cm-face svg {
   width: min(100%, 340px);
   height: auto;
 }
@@ -718,38 +319,7 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 .cm-meta dt { color: var(--cm-texte-doux); }
 .cm-meta dd { margin: 0; overflow-wrap: anywhere; }
 
-/* Barre d'actions au pouce, bas de feuille. */
-.cm-barre-actions {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: var(--marge-coin);
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px;
-  border: 1px solid var(--cm-bord);
-  border-radius: 26px;
-  background: var(--cm-verre);
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
-}
-.cm-btn-nav {
-  flex: 0 0 auto;
-  width: 50px;
-  height: 50px;
-  padding: 0;
-  justify-content: center;
-  border-radius: 999px;
-}
-.cm-btn-action {
-  flex: 1 1 auto;
-  min-height: 50px;
-  font-size: 16px;
-  font-weight: 700;
-  border-radius: 999px;
-}
+/* Actions metier dans la barre partagee. */
 .cm-btn-approuver {
   background: var(--cm-vert-profond);
   border: 1px solid var(--cm-vert);
@@ -767,15 +337,8 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   border: 1px solid var(--cm-orange-vif);
   color: var(--cm-orange-pale);
 }
-.cm-position {
-  flex: 0 0 auto;
-  font-size: 12px;
-  color: var(--cm-texte-doux);
-  white-space: nowrap;
-  padding-right: 6px;
-}
 
-/* Questions */
+/* Questions pending. */
 .cm-question-list {
   list-style: none;
   margin: 0;
@@ -798,8 +361,83 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   overflow-wrap: anywhere;
 }
 .cm-attribution { font-size: 12px; color: var(--cm-texte-doux); }
+.cm-question-courante {
+  border: 1px solid var(--cm-orange-vif);
+  border-left: 4px solid var(--cm-orange-vif);
+  border-radius: 16px;
+  background: var(--cm-surface);
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.cm-question-label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cm-orange-clair);
+  margin-bottom: 7px;
+}
+.cm-question-texte-grand {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.cm-question-autres { display: flex; flex-direction: column; gap: 9px; }
+.cm-question-bouton { width: 100%; text-align: left; cursor: pointer; font: inherit; }
+.cm-banner-annuler {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-color: var(--cm-vert);
+  background: var(--cm-vert-doux);
+  color: var(--cm-vert-pale);
+}
+.cm-btn-annuler-reponse { min-height: 40px; flex: 0 0 auto; }
 
-/* Formulaire Modifier */
+/* Chat question : barre partagee ancree dans la fiche fixe,
+   tete et raison metier. Le X natif du clavier et l'envoi
+   empile au-dessus sont composes par commun.css sous
+   omc-clavier-natif, pose au focus. */
+.omc-fiche .omc-chat { position: absolute; }
+.cm-chat-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 4px;
+}
+.cm-btn-nav-petit { width: 38px; height: 38px; }
+.cm-chat-position {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cm-texte-doux);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.cm-chat-raison {
+  margin: 4px 6px 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--cm-texte-doux);
+}
+/* Autocomplete cartes : id en colonne, comme avant. */
+.cm-chat-question .omc-autocomplete-type {
+  flex-basis: 58px;
+  color: var(--cm-orange-clair);
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 12px;
+}
+@media (max-width: 759px) {
+  .omc-clavier-natif .cm-chat-tete,
+  .omc-clavier-natif .cm-chat-raison { padding-right: 54px; }
+}
+
+/* Formulaire Modifier, champs selon la forme. Les chips sont
+   le composant partage, variantes statut metier. */
 .cm-form {
   display: flex;
   flex-direction: column;
@@ -828,18 +466,18 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   line-height: 1.4;
 }
 .cm-textarea { resize: vertical; }
-.cm-chips-formulaire .cm-chip { min-height: 42px; }
-.cm-chip-statut-approuvee.cm-chip-actif {
+.cm-chips-formulaire .omc-chip { min-height: 42px; }
+.cm-chip-statut-approuvee.omc-chip-actif {
   background: var(--cm-vert-profond);
   border-color: var(--cm-vert);
   color: #fff;
 }
-.cm-chip-statut-a_reviser.cm-chip-actif {
+.cm-chip-statut-a_reviser.omc-chip-actif {
   background: var(--cm-orange);
   border-color: var(--cm-orange-vif);
   color: #fff;
 }
-.cm-chip-statut-confirmee.cm-chip-actif {
+.cm-chip-statut-confirmee.omc-chip-actif {
   background: var(--cm-surface-2);
   border-color: var(--cm-texte-doux);
   color: var(--cm-texte);
@@ -883,11 +521,11 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 }
 .cm-check input { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--cm-orange); }
 
-/* Dialogues diff et conflit */
+/* Dialogues diff et conflit, au-dessus de la fiche partagee. */
 .cm-overlay {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 80;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -917,7 +555,7 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   gap: 10px;
   margin-top: 16px;
 }
-.cm-dialog-actions .cm-btn { flex: 1 1 0; min-height: 50px; font-weight: 700; }
+.cm-dialog-actions .omc-btn { flex: 1 1 0; min-height: 50px; font-weight: 700; }
 .cm-diff {
   margin: 12px 0;
   border: 1px solid var(--cm-bord);
@@ -941,21 +579,3 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 .cm-diff-same { color: var(--cm-texte-doux); }
 .cm-diff-info { color: var(--cm-texte-doux); font-style: italic; }
 .cm-draft { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
-
-@media (prefers-reduced-motion: reduce) {
-  .cm-dock-onglets,
-  .cm-rangee-utilitaire {
-    transition: none;
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .cm-dock-onglets,
-  .cm-pilule-verre,
-  .cm-pilule-git-x,
-  .cm-panneau-filtres,
-  .cm-barre-actions {
-    background: var(--cm-surface);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}

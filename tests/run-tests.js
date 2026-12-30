@@ -70,14 +70,18 @@ ok(!mainSource.includes("cm-zone"), "no touch zones in code");
 ok(!stylesSource.includes(".cm-zone"), "no touch zones in styles");
 ok(!stylesSource.includes("text-overflow: ellipsis"), "titles never truncated");
 ok(!stylesSource.includes("gradient"), "no gradients in chrome");
-ok(!mainSource.toLowerCase().includes("bordeaux"), "no bordeaux left");
-ok(!stylesSource.toLowerCase().includes("turquoise"), "no turquoise left");
+// commun.css porte les deux palettes en variables, seule la
+// palette cartes est posee sur la racine de la vue.
+ok(mainSource.includes('data-omc-palette') &&
+  mainSource.includes('"cartes"'), "palette cartes posee");
+ok(stylesSource.includes('[data-omc-palette="cartes"]'),
+  "palette cartes dans commun.css");
 for (const hex of ["#232629", "#c2510a", "#f07d1a", "#ff9e45", "#ffb877",
     "#563e2f", "#1e4d2e", "#2e7d4f", "#5fbf7f", "#8fd6a4", "#2d483e"]) {
   ok(stylesSource.toLowerCase().includes(hex), "palette " + hex);
 }
 ok(stylesSource.includes("--marge-coin: 18px"), "dock corner margin 18px");
-ok(stylesSource.includes(".cm-dock-onglets"), "tab dock styles");
+ok(stylesSource.includes(".omc-dock"), "tab dock styles partages");
 ok(stylesSource.includes("bottom: 92px"), "utility row at 92px");
 ok(stylesSource.includes("min-height: 52px"), "tab buttons 52px");
 ok(stylesSource.includes("253px"), "uniform face slot 253px");
@@ -86,6 +90,42 @@ ok(mainSource.includes("hideNavigation"), "native navigation hiding attempted");
 ok(mainSource.includes("restoreNavigation"), "native navigation restored");
 ok(mainSource.includes('stroke="currentColor"'), "svg icons in currentColor");
 ok(mainSource.includes("IntersectionObserver"), "lazy face rendering");
+ok(mainSource.includes("En cours"), "en cours tab label");
+ok(!mainSource.includes('"Révision"'), "revision tab renamed");
+ok(stylesSource.includes(".cm-miniature"), "row miniature styles");
+ok(stylesSource.includes(".omc-chat-envoyer"), "chat send styles partages");
+ok(stylesSource.includes(".omc-clavier-natif") &&
+  stylesSource.includes("width: 38px"),
+  "send 38 stacked above native X slot");
+ok(stylesSource.includes(".omc-panneau-filtres") &&
+  stylesSource.includes(".omc-segmente-pastille") &&
+  stylesSource.includes(".omc-rangee"),
+  "composants partages dans styles.css");
+ok(mainSource.includes("pointerdown"), "focus guard pointerdown");
+// Huit modules partages vendorés et consommés, pas réimplémentés.
+const partages = internals.modulesPartages;
+ok(partages && partages.ComposantsPartages &&
+  typeof partages.ComposantsPartages.dock === "function" &&
+  typeof partages.ComposantsPartages.panneauFiltres === "function" &&
+  typeof partages.ComposantsPartages.rangeeListe === "function" &&
+  typeof partages.ComposantsPartages.fiche === "function",
+  "composants partages consommes");
+ok(typeof partages.ChatPartage.createBarreChat === "function" &&
+  partages.ChatPartage.decisionEntree({ value: "x", mode: null }) === "envoi",
+  "chat partage consomme");
+ok(typeof partages.AutocompletePartage.installerAutocomplete === "function" &&
+  typeof partages.EcriturePartagee.ecrireSiInchange === "function" &&
+  typeof partages.EcriturePartagee.appliquerEditionFrontmatter === "function",
+  "autocomplete et ecriture partages consommes");
+ok(typeof partages.ChromeNatifPartage.geometrieHaut === "function" &&
+  partages.ChromeNatifPartage.geometrieHaut({}).reserveContenu === 68,
+  "chrome natif geste complet et geometrie partages");
+for (const nom of ["icones.js", "filtres.js", "chrome-natif.js",
+    "composants.js", "chat.js", "autocomplete.js", "ecriture.js",
+    "commun.css"]) {
+  ok(fs.existsSync(path.join(__dirname, "..", "src", "shared", nom)),
+    "module vendore " + nom);
+}
 
 // Chantiers derives des quatre champs, ordre fixe.
 const parId = {};
@@ -109,12 +149,21 @@ ok(file.slice(0, dernierAReviser + 1).every((c) => c.statut === "a_reviser"),
 ok(file.every((c) => c.statut === "a_reviser" || c.questionsOuvertes.length > 0),
   "revision queue content");
 
+// File En cours : a_reviser puis questions pending, sans doublon,
+// alias fileRevision identique.
+ok(internals.fileEnCours(cards).map((c) => c.id).join(",") === idsFile.join(","),
+  "fileEnCours equals former revision queue");
+ok(file.every((c) => c.statut === "a_reviser" || c.questionsOuvertes.length > 0),
+  "en cours, a reviser ou questions pending");
+ok(cards.filter((c) => c.statut === "a_reviser" || c.questionsOuvertes.length > 0)
+  .length === file.length, "en cours union complete");
+
 // Filtres : chaque famille bout en bout, compte affiche egale
 // compte resultant par bascule, multi-choix et recherche inclus.
 const familles = internals.FAMILLES_FILTRES.map((f) => f.key);
 ok(familles.join(",") ===
-  "statut,set,forme,age,chantier,caracteristique,questions,obligatoire,persistant",
-  "nine filter families");
+  "statut,set,forme,age,chantier,caracteristique,questions,obligatoire,persistant,departement,points_action,cout,passif",
+  "thirteen filter families, real fields only");
 for (const key of familles) {
   const bases = [
     internals.emptyFilters(),
@@ -168,6 +217,45 @@ for (const key of ["statut", "forme", "age", "chantier", "caracteristique", "que
 }
 ok(agregats.statut.reduce((s, l) => s + l.compte, 0) === cards.length,
   "statut aggregation sums to total");
+// Cout moyen par regroupement, denominateur affiche, aucun
+// chiffre invente : seuls les employes portent un cout.
+const employes = cards.filter((c) => c.forme === "employe");
+ok(employes.every((c) => internals.coutCarte(c) !== null), "employes ont un cout");
+ok(cards.filter((c) => c.forme !== "employe")
+  .every((c) => internals.coutCarte(c) === null), "autres formes sans cout");
+const statsGlobales = internals.statsCout(cards);
+ok(statsGlobales.n === employes.length, "cout n equals employes");
+ok(Math.abs(statsGlobales.moyenne -
+  employes.reduce((somme, c) => somme + Number(c.cout), 0) / employes.length) < 1e-9,
+  "cout moyenne exacte");
+ok(internals.formatCoutMoyen(statsGlobales).includes("avec coût"),
+  "cout moyen denominateur affiche");
+ok(internals.formatCoutMoyen({ n: 0, moyenne: null }).includes("aucun coût"),
+  "cout moyen absent dit, pas invente");
+for (const key of familles) {
+  for (const ligne of agregats[key]) {
+    const membres = cards.filter((c) =>
+      internals.FAMILLES_FILTRES.find((f) => f.key === key)
+        .values(c).map(String).includes(String(ligne.valeur)));
+    ok(ligne.compte === membres.length, "stats compte " + key + " " + ligne.valeur);
+    ok(ligne.coutN === membres.filter((c) => internals.coutCarte(c) !== null).length,
+      "stats coutN " + key + " " + ligne.valeur);
+    if (ligne.coutN === 0) ok(ligne.coutMoyen === null,
+      "stats coutMoyen null sans cout " + key);
+    else ok(Math.abs(ligne.coutMoyen - ligne.coutSomme / ligne.coutN) < 1e-9,
+      "stats coutMoyen " + key + " " + ligne.valeur);
+  }
+}
+const ligneEmploye = agregats.forme.find((l) => l.valeur === "employe");
+ok(ligneEmploye.coutN === employes.length, "forme employe coutN complet");
+const ligneEvenement = agregats.forme.find((l) => l.valeur === "evenement");
+ok(ligneEvenement.coutN === 0 && ligneEvenement.coutMoyen === null,
+  "forme evenement sans cout");
+ok(agregats.set.length === 2, "apercu par set");
+ok(agregats.departement.some((l) => l.valeur === "Demande" && l.compte === 1),
+  "apercu par departement reel");
+ok(agregats.chantier.length >= 4, "apercu par chantier derive");
+
 const sets = internals.setsResume(cards);
 ok(sets.length === 2 && sets.reduce((s, x) => s + x.total, 0) === cards.length,
   "sets resume totals");
@@ -231,6 +319,53 @@ ok(/- Statut : fermée/.test(repondu), "question closed explicitly");
 const relu = internals.parseCardContent("Cartes/evenement-synthetique.md", repondu);
 ok(relu.questionsOuvertes.length === parsed.questionsOuvertes.length - 1,
   "closed question no longer open");
+
+// Reponse chat : bloc question reel, Statut ferme, puce Reponse,
+// bloc Decisions attribue, reste identique, annulation exacte.
+const chat = internals.buildReponseQuestion(original, parsed,
+  parsed.questionsOuvertes[0], "Oui, ils comptent.\nMême fermés.", "2026-12-30");
+ok(/- Statut : fermée/.test(chat.content), "chat closes statut");
+ok(chat.content.includes("- Réponse : Oui, ils comptent. Même fermés. (Nicolas, 2026-12-30)"),
+  "chat reponse line in question block");
+ok(chat.content.includes("- Attribution : reponse_nicolas"), "chat attribution");
+ok(chat.content.includes(chat.bloc), "chat bloc present");
+const reluChat = internals.parseCardContent(parsed.path, chat.content);
+ok(reluChat.questionsOuvertes.length === parsed.questionsOuvertes.length - 1,
+  "chat question no longer pending");
+const diffChat = internals.diffLines(original, chat.content)
+  .filter((row) => row.type === "add" || row.type === "del");
+ok(diffChat.every((row) => !row.text.startsWith("nom:") &&
+  !row.text.startsWith("statut: a")), "chat diff surgical, frontmatter intact");
+const annule = internals.annulerReponseQuestion(chat.content,
+  parsed.questionsOuvertes[0], chat.bloc);
+ok(annule !== null && !annule.includes("reponse_nicolas"), "undo removes bloc");
+ok(/- Statut : ouverte/.test(annule), "undo reopens statut");
+ok(annule.includes("- Réponse : aucune pour l'instant"), "undo reponse reset");
+const reluAnnule = internals.parseCardContent(parsed.path, annule);
+ok(reluAnnule.questionsOuvertes.length === parsed.questionsOuvertes.length,
+  "undo question pending again");
+ok(internals.retirerBlocExact(chat.content, "bloc absent") === null,
+  "undo refuses missing bloc");
+ok(internals.annulerReponseQuestion(chat.content,
+  parsed.questionsOuvertes[0], chat.bloc + " modifié") === null,
+  "undo refuses modified bloc");
+const viaEdits = internals.buildUpdatedContent(parsed, {
+  reponseChat: { question: parsed.questionsOuvertes[0].texte,
+    texte: "Réponse via edits.", date: "2026-12-30" },
+});
+ok(viaEdits.includes("Réponse via edits."), "reponseChat via buildUpdatedContent");
+
+// Autocomplete wikiliens : cartes seulement, sans accents.
+const suggestions = internals.suggestionsLiens(cards, "reunion parapluies");
+ok(suggestions.some((x) => x.id === "SYN-E01"),
+  "lien suggestion sans accents");
+ok(suggestions.every((x) => x.lien.startsWith("[[Cartes/") &&
+  x.lien.includes("|")), "lien vers chemin reel avec alias");
+ok(internals.declencheurLien("voir [[reunion", 14).requete === "reunion",
+  "declencheur [[");
+ok(internals.declencheurLien("voir @syn", 9).requete === "syn",
+  "declencheur @");
+ok(internals.declencheurLien("texte simple", 12) === null, "aucun declencheur");
 
 // Chargeur d'assets generique, faux vault et manifeste fixture
 // synthetiques, aucune vraie donnee. Les fonctions pures vivent

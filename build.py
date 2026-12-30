@@ -2,14 +2,17 @@
 """Regenere main.js et styles.css depuis src/.
 
 BRAT installe un seul main.js : les modules partages de
-src/shared/ (copie vendoree de obsidian-mobile-commun, voir
+src/shared/ (copie vendoree de obsidian-iphone-utils, voir
 src/shared/VERSION) sont bundles au build par concatenation, il
 n'y a aucun runtime entre plugins.
 
-main.js = en-tete + modules partages (exports Node retires)
-+ src/core.js en IIFE (module.exports devient return)
-+ src/ui.js sans ses lignes require de liaison
-+ queue d'exports du plugin.
+main.js = en-tete + modules partages JS dans l'ordre du README
+du repo utilitaire (exports Node retires) + src/core.js en IIFE
+(module.exports devient return) + src/ui.js sans ses lignes
+require de liaison + queue d'exports du plugin.
+styles.css = src/shared/commun.css (palette en variables,
+data-omc-palette="cartes" pose par l'interface) suivi des styles
+propres du plugin, qui ne gardent que le metier cartes.
 
 Chaque marqueur doit apparaitre exactement une fois, sinon le
 build echoue bruyamment au lieu de deviner.
@@ -19,12 +22,18 @@ import re
 import sys
 
 BASE = pathlib.Path(__file__).resolve().parent
-SHARED_ORDER = ["icones.js", "filtres.js", "chrome-natif.js"]
+SHARED_ORDER = ["icones.js", "filtres.js", "chrome-natif.js",
+                "composants.js", "chat.js", "autocomplete.js",
+                "ecriture.js"]
 LIAISON = [
     'const Core = require("./core.js");',
     'const IconesPartagees = require("./shared/icones.js");',
     'const FiltresPartages = require("./shared/filtres.js");',
     'const ChromeNatifPartage = require("./shared/chrome-natif.js");',
+    'const ComposantsPartages = require("./shared/composants.js");',
+    'const ChatPartage = require("./shared/chat.js");',
+    'const AutocompletePartage = require("./shared/autocomplete.js");',
+    'const EcriturePartagee = require("./shared/ecriture.js");',
 ]
 
 
@@ -82,12 +91,24 @@ def construire():
         "  diffLines,\n"
         "  chantiersDerives,\n"
         "  fileRevision,\n"
+        "  fileEnCours,\n"
+        "  coutCarte,\n"
+        "  statsCout,\n"
+        "  formatCoutMoyen,\n"
+        "  buildReponseQuestion,\n"
+        "  retirerBlocExact,\n"
+        "  annulerReponseQuestion,\n"
+        "  suggestionsLiens,\n"
+        "  declencheurLien,\n"
         "  trierCartes,\n"
         "  agregations,\n"
         "  setsResume,\n"
         "  FAMILLES_FILTRES,\n"
         "  STATUTS,\n"
         "  FORMES_LABELS,\n"
+        "  modulesPartages: { IconesPartagees, FiltresPartages,\n"
+        "    ChromeNatifPartage, ComposantsPartages, ChatPartage,\n"
+        "    AutocompletePartage, EcriturePartagee },\n"
         "};\n"
     )
     main = (
@@ -104,7 +125,8 @@ def construire():
     assert "gradient" not in main.lower(), "degrade interdit dans main.js"
     (BASE / "main.js").write_text(main)
 
-    styles = lire("src/styles.css")
+    styles = lire("src/shared/commun.css").rstrip() + "\n\n" + \
+        lire("src/styles.css")
     assert "gradient" not in styles.lower(), "degrade interdit dans styles.css"
     assert "text-overflow: ellipsis" not in styles, "titres jamais tronques"
     (BASE / "styles.css").write_text(styles)

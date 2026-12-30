@@ -3,19 +3,29 @@
 /*
  * Card Maker, coquille plugin Obsidian (interface seulement).
  *
- * __MARQUEUR_INTEGRATION__ : en developpement, les quatre lignes
+ * __MARQUEUR_INTEGRATION__ : en developpement, les huit lignes
  * require ci-dessous lient le moteur et les modules partages de
- * src/shared/ (copie vendoree de obsidian-mobile-commun). Au build,
- * build.py les retire et concatene modules partages, moteur et
- * cette interface dans le main.js unique que BRAT installe.
+ * src/shared/ (copie vendoree de obsidian-iphone-utils, huit
+ * modules, voir src/shared/VERSION). Au build, build.py les
+ * retire et concatene modules partages, moteur et cette
+ * interface dans le main.js unique que BRAT installe, et
+ * commun.css avant les styles propres du plugin.
  *
- * Navigation reprise de l'explorateur de lectures : quatre onglets
- * en pilule verre dans le dock bas, Revision a droite et vue
- * d'ouverture, rangee utilitaire filtres a gauche et pilule Git et
- * X a droite, panneau filtres vers le haut, tap vide qui bascule
- * le chrome, defilement qui le masque, fiche fixe et dock retire
- * fiche ouverte. Palette orange et vert foret sur anthracite,
- * zero degrade, titres complets, face pure sans zone tactile.
+ * Les composants d'interface viennent des modules partages
+ * debugues dans l'explorateur de lectures, jamais reimplementes
+ * ici : dock onglets et rangee utilitaire, panneau filtres a
+ * chips, rangees liste, fiche fixe et segmente a pastille
+ * glissante, barre chat au pouce, autocomplete wikiliens,
+ * ecriture chirurgicale et garde d'empreinte, chrome natif au
+ * geste complet, icones et moteur de filtres. Ce fichier ne
+ * garde que le metier cartes : vues Apercu, Cartes, Sets et En
+ * cours (a droite, vue d'ouverture, aucune barre Filtres),
+ * champs selon la forme, vocabulaire, questions pending,
+ * diff et approbation, chargeur d'assets du vault. Palette
+ * orange et vert foret sur anthracite par les variables --omc-*
+ * de commun.css, data-omc-palette="cartes" sur la racine de la
+ * vue, zero degrade, titres complets, face pure sans zone
+ * tactile.
  *
  * Garanties : approbation depuis la fiche seulement, diff et
  * confirmation avant ecriture, empreinte SHA-256 anti ecrasement,
@@ -30,6 +40,10 @@ const Core = require("./core.js");
 const IconesPartagees = require("./shared/icones.js");
 const FiltresPartages = require("./shared/filtres.js");
 const ChromeNatifPartage = require("./shared/chrome-natif.js");
+const ComposantsPartages = require("./shared/composants.js");
+const ChatPartage = require("./shared/chat.js");
+const AutocompletePartage = require("./shared/autocomplete.js");
+const EcriturePartagee = require("./shared/ecriture.js");
 
 const VIEW_TYPE = "card-maker-view";
 
@@ -92,18 +106,9 @@ function sanitizeSvg(svg) {
     .replace(/javascript:/gi, "");
 }
 
-async function sha256Hex(text) {
-  const data = new TextEncoder().encode(String(text));
-  if (typeof crypto !== "undefined" && crypto.subtle && crypto.subtle.digest) {
-    const digest = await crypto.subtle.digest("SHA-256", data);
-    return Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-  }
-  // Repli Node, utile pour les tests hors Obsidian.
-  const nodeCrypto = require("crypto");
-  return nodeCrypto.createHash("sha256").update(String(text), "utf8").digest("hex");
-}
+// Empreinte SHA-256 du module partage ecriture.js, garde anti
+// ecrasement unifiee avec l'explorateur de lectures.
+const sha256Hex = EcriturePartagee.sha256Hex;
 
 // ---------------------------------------------------------------------------
 // Chargeur d'assets generique. Les assets de design (polices, logos)
@@ -731,7 +736,57 @@ const FAMILLES_FILTRES = [
   { key: "persistant", label: "Persistant", options: ["oui", "non"],
     labels: { oui: "Persistant", non: "Non persistant" },
     values: (card) => [card.persistant ? "oui" : "non"] },
+  { key: "departement", label: "Département",
+    options: CHANTIERS.concat(["sans"]),
+    labels: { sans: "Sans département" },
+    values: (card) => [asText(card.departement_type) || "sans"] },
+  { key: "points_action", label: "Points d'action",
+    options: ["0", "1", "2", "3", "4", "sans"],
+    labels: { sans: "Sans points" },
+    values: (card) => [card.points_action === undefined ||
+      card.points_action === null || card.points_action === ""
+      ? "sans" : String(card.points_action)] },
+  { key: "cout", label: "Coût",
+    options: (cards) => Array.from(new Set(cards.map((card) =>
+      coutCarte(card) === null ? "sans" : String(coutCarte(card)))))
+      .sort((a, b) => a === "sans" ? 1 : b === "sans" ? -1 :
+        Number(a) - Number(b)),
+    labels: { sans: "Sans coût" },
+    values: (card) => [coutCarte(card) === null
+      ? "sans" : String(coutCarte(card))] },
+  { key: "passif", label: "Passif",
+    options: ["ap", "ep", "activer", "bureau", "sans"],
+    labels: { sans: "Sans passif" },
+    values: (card) => [asText(card.passif) || "sans"] },
 ];
+
+// Le champ cout reel du frontmatter, porte par les employes
+// seulement dans le corpus actuel. Absent ou illisible vaut null,
+// jamais zero invente.
+function coutCarte(card) {
+  if (!card || card.cout === undefined || card.cout === null ||
+      card.cout === "") return null;
+  const nombre = Number(card.cout);
+  return Number.isFinite(nombre) ? nombre : null;
+}
+
+function statsCout(cards) {
+  const avec = cards.map(coutCarte).filter((cout) => cout !== null);
+  const somme = avec.reduce((total, cout) => total + cout, 0);
+  return {
+    n: avec.length,
+    somme,
+    moyenne: avec.length ? somme / avec.length : null,
+  };
+}
+
+// Cout moyen affiche avec son denominateur, virgule francaise.
+// Sans aucun cout, on le dit au lieu d'inventer un chiffre.
+function formatCoutMoyen(stats) {
+  if (!stats || !stats.n) return "coût moyen : aucun coût (0 carte)";
+  const moyenne = stats.moyenne.toFixed(2).replace(".", ",");
+  return "coût moyen " + moyenne + " $ (" + stats.n + " avec coût)";
+}
 
 const moteurFiltres = FiltresPartages.createEngine(FAMILLES_FILTRES, texteRechercheCarte);
 const TRIS = [
@@ -811,10 +866,12 @@ function trierCartes(cards, tri) {
   return copie;
 }
 
-// File de revision : d'abord les a_reviser, puis les cartes avec
-// questions ouvertes pas encore dans la file, ordre id dans chaque
-// groupe, sans doublon.
-function fileRevision(cards) {
+// File En cours : les cartes a_reviser, puis les cartes avec
+// questions pending (Statut ouverte dans le format reel) pas
+// encore dans la file, ordre id dans chaque groupe, sans doublon.
+// Deux categories, une seule file, comme la file de revision de
+// la 0.4.0 renommee En cours.
+function fileEnCours(cards) {
   const aReviser = trierCartes(
     cards.filter((card) => card.statut === "a_reviser"), "id");
   const deja = new Set(aReviser.map((card) => card.path));
@@ -824,16 +881,29 @@ function fileRevision(cards) {
   return aReviser.concat(avecQuestions);
 }
 
+// Alias garde pour les tests et appels existants.
+function fileRevision(cards) { return fileEnCours(cards); }
+
 // Agregations pour l'Apercu, calculees sur l'ensemble passe (les
-// cartes filtrees) : compte et denominateur par valeur.
+// cartes filtrees) : par valeur, nombre de cartes, denominateur
+// et cout moyen sur les seules cartes qui ont un cout, avec le
+// nombre de cartes a cout. Analogue livres : nombre et moyenne.
 function agregations(cards) {
   const resultat = {};
   for (const famille of FAMILLES_FILTRES) {
     const lignes = [];
     for (const valeur of moteurFiltres.options(cards, famille.key)) {
-      const compte = cards.filter((card) =>
-        (famille.values(card) || []).map(String).includes(String(valeur))).length;
-      lignes.push({ valeur, compte, denominateur: cards.length });
+      const membres = cards.filter((card) =>
+        (famille.values(card) || []).map(String).includes(String(valeur)));
+      const cout = statsCout(membres);
+      lignes.push({
+        valeur,
+        compte: membres.length,
+        denominateur: cards.length,
+        coutN: cout.n,
+        coutSomme: cout.somme,
+        coutMoyen: cout.moyenne,
+      });
     }
     resultat[famille.key] = lignes;
   }
@@ -888,38 +958,26 @@ function yamlLinesFor(key, value) {
   return [key + ": " + yamlScalar(value)];
 }
 
-// Remplace (ou ajoute) une cle de frontmatter, en retirant ses anciennes
-// lignes de liste en bloc. Les autres cles ne bougent pas.
+// Remplace (ou ajoute) une cle de frontmatter par l'ecriture
+// chirurgicale du module partage : seuls les champs modifies
+// sont reecrits, toutes les autres lignes preservees octet pour
+// octet, cle en double refusee proprement au lieu d'etre
+// devinee. Sans frontmatter du tout, on en cree un, seul cas
+// que le module partage ne couvre pas. Les sous-cles imbriquees
+// (stats_depart, porte, piste) restent locales plus bas, le
+// module partage ne connait que les champs de premier niveau.
 function setFrontmatterKey(content, key, value) {
   const text = String(content);
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/);
-  const newLines = yamlLinesFor(key, value);
-  if (!match) {
-    return "---\n" + newLines.join("\n") + "\n---\n\n" + text.replace(/^\n+/, "");
+  const propre = Array.isArray(value)
+    ? value.map((item) => questionText(item) || item)
+    : value;
+  if (!/^---\r?\n/.test(text)) {
+    return "---\n" + yamlLinesFor(key, propre).join("\n") +
+      "\n---\n\n" + text.replace(/^\n+/, "");
   }
-  const lines = match[1].split(/\r?\n/);
-  const out = [];
-  let replaced = false;
-  let skipping = false;
-  for (const line of lines) {
-    const keyMatch = line.match(/^([^:\s][^:]*):/);
-    if (keyMatch && keyMatch[1].trim() === key) {
-      if (!replaced) {
-        out.push.apply(out, newLines);
-        replaced = true;
-      }
-      skipping = true;
-      continue;
-    }
-    if (skipping) {
-      if (/^\s+/.test(line) || /^\s*-\s/.test(line)) continue;
-      skipping = false;
-    }
-    out.push(line);
-  }
-  if (!replaced) out.push.apply(out, newLines);
-  const rest = text.slice(match[0].length);
-  return "---\n" + out.join("\n") + "\n---\n" + rest;
+  const champs = {};
+  champs[key] = propre;
+  return EcriturePartagee.appliquerEditionFrontmatter(text, champs);
 }
 
 // Remplace le corps d'une section titree, en gardant le titre et tout le
@@ -1017,6 +1075,161 @@ function closeQuestion(content, card, question) {
   }
   return text;
 }
+
+// Reponse chat a une question pending, ecrite au bon endroit du
+// format reel : dans le bloc sous-titre de la question, la puce
+// Statut passe a fermee et la puce Reponse recoit le texte date,
+// puis un bloc Decisions attribue reponse_nicolas garde le texte
+// exact. Chirurgical : seules ces lignes bougent, tout le reste,
+// attribution comprise, est recopie a l'identique. Sans bloc
+// sous-titre (checkbox ou frontmatter), repli appendDecision et
+// closeQuestion existants. Renvoie { content, bloc } ou bloc est
+// le texte exact ajoute dans Decisions, pour l'annulation.
+function buildReponseQuestion(content, card, question, texte, date) {
+  const jour = date || new Date().toISOString().slice(0, 10);
+  const reponse = String(texte || "").trim();
+  if (!reponse) throw new Error("Réponse vide.");
+  const lignes = String(content).split(/\r?\n/);
+  let dansBloc = false;
+  let statutFerme = false;
+  let reponseEcrite = false;
+  const aplati = reponse.replace(/\s*\n\s*/g, " ");
+  for (let i = 0; i < lignes.length; i++) {
+    if (/^###\s+/.test(lignes[i])) {
+      dansBloc = normalizeKey(lignes[i].replace(/^###\s+/, "")) ===
+        normalizeKey(question.texte);
+      continue;
+    }
+    if (/^#{1,2}\s+/.test(lignes[i])) dansBloc = false;
+    if (!dansBloc) continue;
+    if (!statutFerme && /^\s*-\s*Statut\s*:\s*ouverte\s*$/i.test(lignes[i])) {
+      lignes[i] = lignes[i].replace(/ouverte/i, "fermée");
+      statutFerme = true;
+    } else if (!reponseEcrite &&
+        /^\s*-\s*Réponse\s*:/i.test(lignes[i])) {
+      lignes[i] = "- Réponse : " + aplati +
+        " (Nicolas, " + jour + ")";
+      reponseEcrite = true;
+    }
+  }
+  let texte2 = lignes.join("\n");
+  if (statutFerme && !reponseEcrite) {
+    // Bloc sans puce Reponse : on l'ajoute a la fin du bloc.
+    const lignes2 = texte2.split(/\r?\n/);
+    let debut = -1;
+    let fin = lignes2.length;
+    for (let i = 0; i < lignes2.length; i++) {
+      if (/^###\s+/.test(lignes2[i]) &&
+          normalizeKey(lignes2[i].replace(/^###\s+/, "")) ===
+            normalizeKey(question.texte)) debut = i;
+      else if (debut !== -1 && /^#{1,3}\s+/.test(lignes2[i])) { fin = i; break; }
+    }
+    if (debut !== -1) {
+      let insertAt = fin;
+      while (insertAt > debut + 1 && lignes2[insertAt - 1].trim() === "") insertAt--;
+      lignes2.splice(insertAt, 0,
+        "- Réponse : " + aplati + " (Nicolas, " + jour + ")");
+      texte2 = lignes2.join("\n");
+      reponseEcrite = true;
+    }
+  }
+  const bloc = [
+    "### Réponse du " + jour,
+    "",
+    "- Attribution : reponse_nicolas",
+    "- Date : " + jour,
+    "- Question : " + question.texte,
+    "- Texte exact : " + aplati,
+  ].join("\n");
+  if (statutFerme || reponseEcrite) {
+    return { content: appendDecision(texte2, bloc), bloc };
+  }
+  // Repli formats checkbox et frontmatter.
+  let repli = appendDecision(String(content), bloc);
+  const fresh = parseCardContent(card.path, repli);
+  repli = closeQuestion(repli, fresh, question);
+  return { content: repli, bloc };
+}
+
+// Annulation du bloc exact insere : retire le bloc Decisions
+// seulement s'il est present une seule fois, mot pour mot.
+// Sinon refuse et ne change rien, comme l'explorateur.
+function retirerBlocExact(content, bloc) {
+  const texte = String(content);
+  const premier = texte.indexOf(bloc);
+  if (premier === -1 || texte.indexOf(bloc, premier + 1) !== -1) return null;
+  let avant = texte.slice(0, premier);
+  let apres = texte.slice(premier + bloc.length);
+  if (avant.endsWith("\n\n")) avant = avant.slice(0, -1);
+  if (apres.startsWith("\n")) apres = apres.slice(1);
+  return avant + apres;
+}
+
+// Annulation complete d'une reponse chat : retire le bloc
+// Decisions exact, rouvre le Statut du bloc question et remet la
+// puce Reponse a aucune. Chaque etape doit reussir exactement,
+// sinon null et rien ne change.
+function annulerReponseQuestion(content, question, bloc) {
+  const sansBloc = retirerBlocExact(content, bloc);
+  if (sansBloc === null) return null;
+  const lignes = sansBloc.split(/\r?\n/);
+  let dansBloc = false;
+  let statut = false;
+  let reponse = false;
+  for (let i = 0; i < lignes.length; i++) {
+    if (/^###\s+/.test(lignes[i])) {
+      dansBloc = normalizeKey(lignes[i].replace(/^###\s+/, "")) ===
+        normalizeKey(question.texte);
+      continue;
+    }
+    if (/^#{1,2}\s+/.test(lignes[i])) dansBloc = false;
+    if (!dansBloc) continue;
+    if (!statut && /^\s*-\s*Statut\s*:\s*fermée\s*$/i.test(lignes[i])) {
+      lignes[i] = lignes[i].replace(/fermée/i, "ouverte");
+      statut = true;
+    } else if (!reponse && /^\s*-\s*Réponse\s*:/i.test(lignes[i]) &&
+        /\(Nicolas, \d{4}-\d{2}-\d{2}\)\s*$/.test(lignes[i])) {
+      lignes[i] = "- Réponse : aucune pour l'instant";
+      reponse = true;
+    }
+  }
+  if (!statut && !reponse) return sansBloc;
+  return lignes.join("\n");
+}
+
+// Sources de l'autocomplete partage : les cartes du vault
+// seulement, rien de code en dur. La cible porte le chemin reel
+// de la note et le nom en alias, l'insertion du module partage
+// donne donc [[chemin|nom]] tel quel.
+function suggestionsCartes(cards) {
+  return cards.map((card, index) => ({
+    type: card.id || "Carte",
+    // Bonus infime decroissant : a score egal, l'ordre des
+    // cartes est garde comme avant, pas l'ordre alphabetique.
+    bonus: (cards.length - index) / 1000,
+    cible: String(card.path || "").replace(/\.md$/i, "") +
+      "|" + (card.nom || card.titre || card.id || ""),
+    titre: card.nom || card.titre || "",
+    detail: "",
+  }));
+}
+
+// Suggestions classees par le module partage, recherche sans
+// accents ni casse sur id et nom, quatre resultats comme avant.
+function suggestionsLiens(cards, requete) {
+  return AutocompletePartage.classerSuggestions(
+    suggestionsCartes(cards), requete || "", { limite: 4 })
+    .map((suggestion) => ({
+      id: suggestion.type,
+      nom: suggestion.titre,
+      lien: "[[" + suggestion.cible + "]]",
+    }));
+}
+
+// Declencheur autocomplete au curseur, module partage : dernier
+// [[ ou @ avant le curseur, le @ exige un blanc avant lui pour
+// ne pas declencher dans un courriel.
+const declencheurLien = AutocompletePartage.declencheurLien;
 
 // Remplace des sous-cles indentees sous une cle de frontmatter
 // (stats_depart, porte), en gardant les autres sous-cles et tout le
@@ -1179,7 +1392,12 @@ function buildUpdatedContent(card, edits) {
   if (demande.saveur !== undefined) {
     content = setSectionText(content, FLAVOR_HEADINGS, demande.saveur, "Saveur");
   }
-  if (demande.reponse && asText(demande.reponse.texte)) {
+  if (demande.reponseChat && asText(demande.reponseChat.texte)) {
+    const resultat = buildReponseQuestion(content, card,
+      { texte: demande.reponseChat.question },
+      demande.reponseChat.texte, demande.reponseChat.date);
+    content = resultat.content;
+  } else if (demande.reponse && asText(demande.reponse.texte)) {
     const reponse = demande.reponse;
     const date = new Date().toISOString().slice(0, 10);
     const questionPart = reponse.question ? " à « " + reponse.question + " »" : "";
@@ -1341,40 +1559,41 @@ function createPlugin(CoreInput, obsidianInput) {
     return node;
   }
 
-  // Icones SVG du module partage, currentColor, couleur du bouton.
-  function icon(name, taille) {
-    const span = h("span", "cm-icon");
-    span.setAttribute("aria-hidden", "true");
-    span.innerHTML = IconesPartagees.svg(name, taille || 20);
-    return span;
+  // Icones du module partage, passees en option aux composants :
+  // en developpement chaque module est un fichier Node separe,
+  // le composant ne voit pas la constante globale du bundle.
+  function iconePartagee(nom, taille) {
+    return IconesPartagees.svg(nom, taille || 20);
   }
 
+  // Bouton du module composants, classes metier en supplement.
   function button(className, label, onClick, iconName) {
-    const node = h("button", "cm-btn " + (className || ""));
-    node.type = "button";
-    if (iconName) node.appendChild(icon(iconName));
-    if (label) node.appendChild(h("span", "cm-btn-label", label));
-    node.addEventListener("click", onClick);
-    return node;
+    return ComposantsPartages.bouton(document,
+      { icone: iconePartagee },
+      { classe: className || "", label: label || "",
+        icone: iconName, onClick });
   }
 
   const ONGLETS = [
     { key: "apercu", label: "Aperçu", icon: "apercu" },
     { key: "cartes", label: "Cartes", icon: "cartes" },
     { key: "sets", label: "Sets", icon: "sets" },
-    { key: "revision", label: "Révision", icon: "revision" },
+    { key: "en-cours", label: "En cours", icon: "revision" },
   ];
 
+  // Pastilles du module composants, variantes metier statut et
+  // questions colorees par les styles propres du plugin.
   function pastilleStatut(statut) {
     const label = STATUT_LABELS[statut] || statut || "Sans statut";
-    return h("span", "cm-pastille cm-pastille-statut-" + (statut || "inconnu"), label);
+    return ComposantsPartages.pastille(document, label,
+      "statut-" + (statut || "inconnu"));
   }
 
   function pastilleQuestions(card) {
     const n = card.questionsOuvertes.length;
     if (!n) return null;
-    return h("span", "cm-pastille cm-pastille-questions",
-      n + " question" + (n > 1 ? "s" : ""));
+    return ComposantsPartages.pastille(document,
+      n + " question" + (n > 1 ? "s" : ""), "questions");
   }
 
   class CardMakerView extends ItemView {
@@ -1383,7 +1602,7 @@ function createPlugin(CoreInput, obsidianInput) {
       this.plugin = plugin;
       this.cards = [];
       this.filters = emptyFilters();
-      this.onglet = "revision"; // vue d'ouverture, a droite
+      this.onglet = "en-cours"; // vue d'ouverture, a droite
       this.selectedPath = null;
       this.segment = "face";
       this.editing = false;
@@ -1392,6 +1611,10 @@ function createPlugin(CoreInput, obsidianInput) {
       this.scrollParOnglet = {};
       this.surlignePath = null;
       this.brouillon = {}; // champs du formulaire, survit aux segments
+      this.vueCartes = "liste"; // rangees par defaut, grille secondaire
+      this.questionIndex = 0; // question pending affichee, une a la fois
+      this.brouillonChat = {}; // reponses en cours, par carte et question
+      this.derniereReponse = null; // pour l'annulation du bloc exact
       this.pendingWrite = null;
       this.conflict = null;
       this.loading = false;
@@ -1411,20 +1634,57 @@ function createPlugin(CoreInput, obsidianInput) {
       if (win && this.registerDomEvent) {
         this.registerDomEvent(win, "resize", () => this.appliquerGeometrie());
       }
+      // Chrome d'interface au geste complet du module partage :
+      // pointer suivi, deplacement lu comme defilement qui
+      // masque, tap vide qui bascule, momentum et selection
+      // respectes, second doigt annule, panneau ferme au tap
+      // dehors sans basculer, aria-hidden et inert quand masque.
       this.chromeInterface = ChromeNatifPartage.createInterfaceChrome({
         root: this.contentEl,
         shell: () => this.contentEl.querySelector(".cm-shell"),
-        hiddenClass: "cm-chrome-masque",
+        hiddenClass: "omc-chrome-masque",
         interactiveSelector:
           "button, a, input, select, textarea, label, [role='button'], " +
-          ".cm-panneau-filtres, .cm-fiche, .cm-overlay",
+          ".omc-panneau-filtres, .omc-fiche, .cm-overlay, .omc-chat, " +
+          ".omc-autocomplete",
+        scrollIgnoreSelector:
+          ".omc-panneau-filtres, .omc-fiche-scroll, .omc-autocomplete",
         isSheetOpen: () => Boolean(this.selectedPath),
         isPanelOpen: () => this.panneauFiltres,
         onTapOutsidePanel: () => {
           this.panneauFiltres = false;
           this.render();
         },
+        containers: () => [
+          this.contentEl.querySelector(".omc-dock"),
+          this.contentEl.querySelector(".omc-utilitaire"),
+        ],
+        isBlocked: () => Boolean(this.pendingWrite || this.conflict ||
+          (this.contentEl.ownerDocument.activeElement &&
+            /^(INPUT|TEXTAREA|SELECT)$/.test(
+              this.contentEl.ownerDocument.activeElement.tagName || ""))),
+        onHide: () => {
+          if (!this.panneauFiltres) return;
+          this.panneauFiltres = false;
+          const panneau = this.contentEl.querySelector(
+            ".omc-panneau-filtres");
+          if (panneau) panneau.remove();
+        },
       });
+      if (win && this.registerDomEvent) {
+        // Le webview retrecit quand le clavier iOS ouvre, vue
+        // directe sans iframe : transmettre la geometrie a la
+        // barre chat partagee pour relacher son anticipation.
+        this.registerDomEvent(win, "resize", () => {
+          if (this.barreChat && this.barreChat.surGeometrie) {
+            this.barreChat.surGeometrie({
+              iframeH: win.innerHeight,
+              iframeTop: 0,
+              basVisible: win.innerHeight,
+            });
+          }
+        });
+      }
       this.appliquerGeometrie();
       this.plugin.majChrome();
       this.plugin.chargerAssets("vue");
@@ -1448,9 +1708,17 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     appliquerGeometrie() {
+      // Planchers Dynamic Island du module partage : contenu des
+      // y68, marge de coin 18, mesures bornees.
+      const geo = ChromeNatifPartage.geometrieHaut({ telephone: true });
       const hautVue = this.contentEl.getBoundingClientRect().top;
-      const reserve = Math.max(0, Math.min(120, 68 - hautVue));
+      const reserve = Math.max(0, Math.min(120,
+        geo.reserveContenu - hautVue));
       this.contentEl.style.setProperty("--cm-reserve-haut", reserve + "px");
+      this.contentEl.style.setProperty("--omc-reserve-haut",
+        (10 + reserve) + "px");
+      this.contentEl.style.setProperty("--omc-marge-coin",
+        geo.margeCoin + "px");
       return reserve;
     }
 
@@ -1497,18 +1765,28 @@ function createPlugin(CoreInput, obsidianInput) {
         this.observateurFaces = null;
       }
       root.innerHTML = "";
-      const shell = h("div", "cm-shell");
+      const shell = h("div", "cm-shell omc");
+      shell.setAttribute("data-omc-palette", "cartes");
       root.appendChild(shell);
       if (this.loading) {
-        shell.appendChild(h("div", "cm-empty", "Lecture des cartes"));
+        shell.appendChild(h("div", "omc-vide", "Lecture des cartes"));
         return;
       }
       const card = this.selectedCard();
       // La liste reste montee sous la fiche : retour a l'onglet, aux
       // filtres et au scroll exacts, dock retire pendant la fiche.
       this.renderOnglet(shell);
+      if (card) shell.classList.add("omc-fiche-ouverte");
       if (card) this.renderFiche(shell, card);
       else this.renderNavigation(shell);
+      // Champ chat deja actif apres un re-rendu clavier ouvert :
+      // aucun evenement focus ne repart, la composition avec le
+      // X natif doit quand meme etre posee.
+      const actif = root.ownerDocument.activeElement;
+      if (actif && actif.classList &&
+          actif.classList.contains("omc-chat-champ")) {
+        shell.classList.add("omc-clavier-natif");
+      }
       if (this.pendingWrite) this.renderDiffConfirm(shell);
       if (this.conflict) this.renderConflict(shell);
       if (this.chromeInterface) this.chromeInterface.apply();
@@ -1518,89 +1796,85 @@ function createPlugin(CoreInput, obsidianInput) {
       if (this.onglet === "apercu") this.renderApercu(shell);
       else if (this.onglet === "cartes") this.renderCartes(shell);
       else if (this.onglet === "sets") this.renderSets(shell);
-      else this.renderRevision(shell);
+      else this.renderEnCours(shell);
     }
 
     entete(shell, titre, sousTitre) {
-      const header = h("header", "cm-header");
-      header.appendChild(h("div", "cm-header-title", titre));
-      if (sousTitre) header.appendChild(h("div", "cm-header-subtitle", sousTitre));
-      shell.appendChild(header);
-      return header;
+      shell.appendChild(ComposantsPartages.entete({
+        document, icone: iconePartagee,
+        titre, sous: sousTitre,
+      }));
     }
 
-    // -- Navigation : pilule verre pleine largeur, rangee utilitaire
-    // au-dessus, conteneur sans capture de toucher.
+    // -- Navigation : dock onglets et rangee utilitaire du
+    // module composants, pilule verre pleine largeur bottom 18,
+    // utilitaire bottom 92, conteneur sans capture de toucher.
+    // En cours a droite et vue d'ouverture, aucune barre Filtres
+    // dans cette vue, pastille compteur masquee a zero.
     renderNavigation(shell) {
-      const counts = counters(this.cards);
       const filtrees = applyFilters(this.cards, this.filters).length;
       const famillesActives = moteurFiltres.activeFamilies(this.filters).length +
         (this.filters.search ? 1 : 0);
 
-      const utilitaire = h("div", "cm-rangee-utilitaire");
-      const gauche = h("div", "cm-utilitaire-gauche");
-      if (this.onglet !== "revision") {
-        const filtresBtn = button("cm-pilule-verre cm-btn-filtres", "Filtres", () => {
-          this.panneauFiltres = !this.panneauFiltres;
-          this.render();
-        }, "filtres");
-        filtresBtn.setAttribute("aria-expanded", this.panneauFiltres ? "true" : "false");
-        if (famillesActives > 0) {
-          filtresBtn.appendChild(h("span", "cm-badge-compteur", String(famillesActives)));
-        }
-        gauche.appendChild(filtresBtn);
-        const reset = button("cm-pilule-verre cm-btn-rond", "", () => {
-          this.filters = emptyFilters();
-          this.render();
-        }, "reinitialiser");
-        reset.setAttribute("aria-label", "Réinitialiser les filtres");
-        reset.title = "Réinitialiser les filtres";
-        gauche.appendChild(reset);
+      const utilitaire = ComposantsPartages.rangeeUtilitaire({
+        document, icone: iconePartagee,
+        filtres: this.onglet === "en-cours" ? null : {
+          ouvert: this.panneauFiltres,
+          badge: famillesActives,
+          resetActif: famillesActives > 0,
+          onToggle: () => {
+            this.panneauFiltres = !this.panneauFiltres;
+            this.render();
+          },
+          onReset: () => {
+            this.filters = emptyFilters();
+            this.render();
+          },
+        },
+        git: { onClick: () => this.plugin.ouvrirPanneauDroitGit() },
+        fermer: {
+          label: "Fermer Card Maker",
+          onClick: () => this.plugin.fermerCardMaker(),
+        },
+      });
+      if (this.onglet === "cartes") {
+        // Bascule liste et grille, metier cartes, ajoutee au
+        // groupe de gauche de la rangee partagee.
+        const bascule = button("omc-pilule-verre cm-btn-vue-cartes",
+          this.vueCartes === "liste" ? "Grille" : "Liste", () => {
+            this.vueCartes = this.vueCartes === "liste" ? "grille" : "liste";
+            this.render();
+          });
+        bascule.setAttribute("aria-pressed",
+          this.vueCartes === "grille" ? "true" : "false");
+        bascule.setAttribute("aria-label",
+          this.vueCartes === "liste"
+            ? "Afficher les cartes en grille"
+            : "Afficher les cartes en liste");
+        utilitaire.querySelector(".omc-utilitaire-gauche")
+          .appendChild(bascule);
       }
-      utilitaire.appendChild(gauche);
-
-      const pilule = h("div", "cm-pilule-git-x");
-      pilule.setAttribute("role", "group");
-      pilule.setAttribute("aria-label", "Panneau Git et fermeture");
-      const git = button("cm-pilule-btn", "", () => this.plugin.ouvrirPanneauDroitGit(), "git");
-      git.setAttribute("aria-label", "Panneau de droite, onglet Git");
-      git.title = "Panneau de droite, onglet Git";
-      const separateur = h("span", "cm-pilule-separateur");
-      separateur.setAttribute("aria-hidden", "true");
-      const fermer = button("cm-pilule-btn", "", () => this.plugin.fermerCardMaker(), "x");
-      fermer.setAttribute("aria-label", "Fermer Card Maker");
-      fermer.title = "Fermer Card Maker";
-      pilule.appendChild(git);
-      pilule.appendChild(separateur);
-      pilule.appendChild(fermer);
-      utilitaire.appendChild(pilule);
       shell.appendChild(utilitaire);
 
-      if (this.panneauFiltres && this.onglet !== "revision") {
+      if (this.panneauFiltres && this.onglet !== "en-cours") {
         shell.appendChild(this.renderPanneauFiltres());
       }
 
-      const nav = h("nav", "cm-dock-onglets");
-      nav.setAttribute("aria-label", "Vues Card Maker");
-      for (const onglet of ONGLETS) {
-        const btn = h("button", "cm-onglet" + (this.onglet === onglet.key ? " cm-onglet-actif" : ""));
-        btn.type = "button";
-        btn.setAttribute("aria-pressed", this.onglet === onglet.key ? "true" : "false");
-        const icone = h("span", "cm-onglet-icone");
-        icone.innerHTML = IconesPartagees.svg(onglet.icon, 20);
-        btn.appendChild(icone);
-        btn.appendChild(h("span", "cm-onglet-label", onglet.label));
-        if (onglet.key === "revision" && counts.aReviser > 0) {
-          btn.appendChild(h("span", "cm-badge-compteur cm-badge-revision",
-            String(counts.aReviser)));
-        }
-        if (onglet.key === "cartes" && famillesActives > 0) {
-          btn.appendChild(h("span", "cm-badge-compteur", String(filtrees)));
-        }
-        btn.addEventListener("click", () => this.changerOnglet(onglet.key));
-        nav.appendChild(btn);
-      }
-      shell.appendChild(nav);
+      shell.appendChild(ComposantsPartages.dock({
+        document, icone: iconePartagee,
+        ariaLabel: "Vues Card Maker",
+        actif: this.onglet,
+        onglets: ONGLETS.map((onglet) => ({
+          key: onglet.key,
+          label: onglet.label,
+          icon: onglet.icon,
+          badge: onglet.key === "en-cours"
+            ? fileEnCours(this.cards).length
+            : onglet.key === "cartes" && famillesActives > 0
+              ? filtrees : 0,
+        })),
+        onChange: (key) => this.changerOnglet(key),
+      }));
     }
 
     changerOnglet(key) {
@@ -1614,123 +1888,94 @@ function createPlugin(CoreInput, obsidianInput) {
       this.contentEl.scrollTop = scroll;
     }
 
-    // -- Panneau filtres : chips multi-choix, compte resultant par
-    // essai, recherche en tete, rechargement et export ici.
+    // -- Panneau filtres du module composants : chips
+    // multi-choix, compte affiche egal compte resultant par
+    // bascule, recherche en tete, actions metier en pied. Le
+    // tri des cartes est une famille a choix unique sans compte.
     renderPanneauFiltres() {
-      const panneau = h("section", "cm-panneau-filtres");
-      panneau.setAttribute("aria-label", "Filtres");
-      const tete = h("div", "cm-panneau-tete");
-      const rechercheWrap = h("div", "cm-recherche");
-      const iconeRecherche = h("span", "cm-recherche-icone");
-      iconeRecherche.innerHTML = IconesPartagees.svg("recherche", 18);
-      rechercheWrap.appendChild(iconeRecherche);
-      const recherche = h("input", "cm-recherche-input");
-      recherche.type = "search";
-      recherche.placeholder = "Nom, id, texte, tag, questions";
-      recherche.value = this.filters.search;
-      recherche.setAttribute("aria-label", "Recherche");
-      recherche.addEventListener("input", () => {
-        this.filters.search = recherche.value;
-        this.majPanneauEtListe();
-      });
-      rechercheWrap.appendChild(recherche);
-      tete.appendChild(rechercheWrap);
-      const fermer = button("cm-btn-rond cm-btn-ghost", "", () => {
-        this.panneauFiltres = false;
-        this.render();
-      }, "x");
-      fermer.setAttribute("aria-label", "Fermer les filtres");
-      tete.appendChild(fermer);
-      panneau.appendChild(tete);
-
-      const corps = h("div", "cm-panneau-corps");
-      corps.id = "cm-panneau-corps";
-      panneau.appendChild(corps);
-      this.remplirPanneauCorps(corps);
-
-      const pied = h("div", "cm-panneau-pied");
-      pied.appendChild(button("cm-btn-panneau", "Réinitialiser", () => {
-        this.filters = emptyFilters();
-        this.render();
-      }, "reinitialiser"));
-      pied.appendChild(button("cm-btn-panneau", "Recharger", () => {
-        this.panneauFiltres = false;
-        this.reload(true);
-      }, "recharger"));
-      pied.appendChild(button("cm-btn-panneau", "Planche HTML", () => {
-        this.plugin.exportSheet(this.filteredCards());
-      }, "exporter"));
-      panneau.appendChild(pied);
-      return panneau;
-    }
-
-    remplirPanneauCorps(corps) {
-      corps.innerHTML = "";
       const filtrees = applyFilters(this.cards, this.filters).length;
-      corps.appendChild(h("div", "cm-panneau-compte",
-        filtrees + " sur " + this.cards.length + " cartes"));
-
-      const triSection = h("div", "cm-famille");
-      triSection.appendChild(h("div", "cm-famille-label", "Tri des cartes"));
-      const triChips = h("div", "cm-chips");
-      for (const tri of TRIS) {
-        const chip = h("button", "cm-chip" + (this.filters.tri === tri.value ? " cm-chip-actif" : ""));
-        chip.type = "button";
-        chip.textContent = tri.label;
-        chip.setAttribute("aria-pressed", this.filters.tri === tri.value ? "true" : "false");
-        chip.addEventListener("click", () => {
-          this.filters.tri = tri.value;
+      const familles = [{
+        key: "tri",
+        label: "Tri des cartes",
+        valeurs: TRIS.map((tri) => ({
+          valeur: tri.value,
+          label: tri.label,
+          actif: this.filters.tri === tri.value,
+        })),
+        onToggle: (key, valeur) => {
+          this.filters.tri = valeur;
           this.majPanneauEtListe();
-        });
-        triChips.appendChild(chip);
-      }
-      triSection.appendChild(triChips);
-      corps.appendChild(triSection);
-
+        },
+      }];
       for (const famille of FAMILLES_FILTRES) {
-        const section = h("div", "cm-famille");
-        section.appendChild(h("div", "cm-famille-label", famille.label));
-        const chips = h("div", "cm-chips");
-        const comptes = filterOptionCounts(this.cards, this.filters, famille.key);
-        for (const valeur of filterOptions(this.cards, famille.key)) {
-          const actif = (this.filters[famille.key] || []).includes(valeur);
-          const compte = comptes[valeur];
-          const chip = h("button", "cm-chip" + (actif ? " cm-chip-actif" : "") +
-            (compte === 0 && !actif ? " cm-chip-zero" : ""));
-          chip.type = "button";
-          chip.setAttribute("aria-pressed", actif ? "true" : "false");
-          const label = (famille.labels && famille.labels[valeur]) || valeur;
-          chip.appendChild(h("span", "cm-chip-label", label));
-          chip.appendChild(h("span", "cm-chip-compte", String(compte)));
-          chip.addEventListener("click", () => {
+        const comptes = filterOptionCounts(this.cards, this.filters,
+          famille.key);
+        familles.push({
+          key: famille.key,
+          label: famille.label,
+          valeurs: filterOptions(this.cards, famille.key).map((valeur) => ({
+            valeur,
+            label: (famille.labels && famille.labels[valeur]) || valeur,
+            compte: comptes[valeur],
+            actif: (this.filters[famille.key] || []).includes(valeur),
+          })),
+          onToggle: (key, valeur) => {
             const tri = this.filters.tri;
-            this.filters = moteurFiltres.toggle(this.filters, famille.key, valeur);
+            this.filters = moteurFiltres.toggle(this.filters, key, valeur);
             this.filters.tri = tri;
             this.majPanneauEtListe();
-          });
-          chips.appendChild(chip);
-        }
-        section.appendChild(chips);
-        corps.appendChild(section);
+          },
+        });
       }
+      return ComposantsPartages.panneauFiltres({
+        document, icone: iconePartagee,
+        recherche: {
+          valeur: this.filters.search,
+          placeholder: "Nom, id, texte, tag, questions",
+          onInput: (valeur) => {
+            this.filters.search = valeur;
+            this.majPanneauEtListe();
+          },
+        },
+        compte: filtrees + " sur " + this.cards.length + " cartes",
+        familles,
+        actions: [
+          { label: "Réinitialiser", icone: "reinitialiser",
+            onClick: () => {
+              this.filters = emptyFilters();
+              this.render();
+            } },
+          { label: "Recharger", icone: "recharger",
+            onClick: () => {
+              this.panneauFiltres = false;
+              this.reload(true);
+            } },
+          { label: "Planche HTML", icone: "exporter",
+            onClick: () => this.plugin.exportSheet(this.filteredCards()) },
+        ],
+        onFermer: () => {
+          this.panneauFiltres = false;
+          this.render();
+        },
+      });
     }
 
     // Le panneau reste ouvert et garde son scroll pendant qu'on
     // bascule des chips, la liste derriere se recalcule.
     majPanneauEtListe() {
-      const scrollPanneau = this.contentEl.querySelector(".cm-panneau-corps");
+      const scrollPanneau = this.contentEl.querySelector(".omc-panneau-corps");
       const position = scrollPanneau ? scrollPanneau.scrollTop : 0;
-      const recherche = this.contentEl.querySelector(".cm-recherche-input");
+      const recherche = this.contentEl.querySelector(".omc-recherche-input");
       const focusRecherche = recherche && this.contentEl.ownerDocument.activeElement === recherche;
       const selection = focusRecherche ? recherche.selectionStart : null;
       const scrollListe = this.contentEl.scrollTop;
       this.render();
-      const nouveauCorps = this.contentEl.querySelector(".cm-panneau-corps");
+      const nouveauCorps = this.contentEl.querySelector(".omc-panneau-corps");
       if (nouveauCorps) nouveauCorps.scrollTop = position;
       if (this.chromeInterface) this.chromeInterface.ignoreScroll(400);
       this.contentEl.scrollTop = scrollListe;
       if (focusRecherche) {
-        const nouvelle = this.contentEl.querySelector(".cm-recherche-input");
+        const nouvelle = this.contentEl.querySelector(".omc-recherche-input");
         if (nouvelle) {
           nouvelle.focus();
           if (selection !== null && nouvelle.setSelectionRange) {
@@ -1745,64 +1990,9 @@ function createPlugin(CoreInput, obsidianInput) {
       this.changerOnglet("cartes");
     }
 
-    // -- Vue Revision : file a_reviser puis questions, sans doublon.
-    renderRevision(shell) {
-      const counts = counters(this.cards);
-      const file = fileRevision(this.cards);
-      this.entete(shell, "Révision",
-        counts.aReviser + " sur " + counts.total + " à réviser · " +
-        counts.questions + " questions sur " + counts.avecQuestions + " cartes");
-      const body = h("div", "cm-liste");
-      if (this.cards.length === 0) {
-        body.appendChild(h("div", "cm-empty",
-          "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
-          " ». Vérifiez le dossier dans les réglages."));
-      } else if (file.length === 0) {
-        body.appendChild(h("div", "cm-empty",
-          "Rien à réviser : aucune carte à réviser, aucune question ouverte."));
-      }
-      file.forEach((card, index) => {
-        const row = h("button", "cm-rangee" +
-          (card.path === this.surlignePath ? " cm-rangee-surlignee" : ""));
-        row.type = "button";
-        row.dataset.path = card.path;
-        const texte = h("span", "cm-rangee-texte");
-        texte.appendChild(h("span", "cm-rangee-id", card.id || card.path));
-        texte.appendChild(h("span", "cm-rangee-titre", card.nom || card.titre || ""));
-        const meta = h("span", "cm-rangee-meta",
-          [card.set, card.age !== "" && card.age != null ? "âge " + card.age : null]
-            .filter(Boolean).join(" · "));
-        texte.appendChild(meta);
-        row.appendChild(texte);
-        const pastilles = h("span", "cm-rangee-pastilles");
-        pastilles.appendChild(pastilleStatut(card.statut));
-        const questions = pastilleQuestions(card);
-        if (questions) pastilles.appendChild(questions);
-        pastilles.appendChild(h("span", "cm-rangee-position",
-          (index + 1) + " sur " + file.length));
-        row.appendChild(pastilles);
-        row.addEventListener("click", () =>
-          this.ouvrirFiche(card.path, { type: "file", liste: file.map((c) => c.path) }));
-        body.appendChild(row);
-      });
-      shell.appendChild(body);
-    }
-
-    // -- Vue Cartes : grille 2 colonnes, emplacement face uniforme,
-    // rendu paresseux, legende complete, au plus 2 pastilles.
-    renderCartes(shell) {
-      const filtrees = this.filteredCards();
-      this.entete(shell, "Cartes",
-        filtrees.length + " sur " + this.cards.length + " cartes");
-      const body = h("div", "cm-liste");
-      if (this.cards.length === 0) {
-        body.appendChild(h("div", "cm-empty",
-          "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
-          " ». Vérifiez le dossier dans les réglages."));
-      } else if (filtrees.length === 0) {
-        body.appendChild(h("div", "cm-empty", "Aucune carte ne correspond aux filtres."));
-      }
-      const grid = h("div", "cm-grid");
+    // Observateur de rendu paresseux des faces, partage par les
+    // rangees et la grille : 132 cartes et plus sans tout dessiner.
+    creerObservateurFaces() {
       const win = this.contentEl.ownerDocument.defaultView;
       const observateur = win && typeof win.IntersectionObserver === "function"
         ? new win.IntersectionObserver((entrees) => {
@@ -1820,16 +2010,133 @@ function createPlugin(CoreInput, obsidianInput) {
           }, { root: this.contentEl, rootMargin: "600px" })
         : null;
       this.observateurFaces = observateur;
+      return observateur;
+    }
+
+    slotFace(card, classe, observateur) {
+      const slot = h("span", classe);
+      slot.dataset.path = card.path;
+      slot.appendChild(h("span", "cm-face-placeholder", card.id || ""));
+      if (observateur) observateur.observe(slot);
+      else {
+        slot.dataset.rendu = "1";
+        slot.innerHTML = "";
+        slot.appendChild(this.renderFace(card));
+      }
+      return slot;
+    }
+
+    // Metadonnees utiles d'une rangee, champs reels seulement.
+    metaCarte(card) {
+      const cout = coutCarte(card);
+      return [
+        card.set,
+        FORMES_LABELS[card.forme] || card.forme,
+        card.age !== "" && card.age != null ? "âge " + card.age : null,
+        chantiersDerives(card).join(", ") || null,
+        cout !== null ? "coût " + cout + " $" : null,
+        card.points_action !== undefined && card.points_action !== null &&
+          card.points_action !== ""
+          ? card.points_action + " PA" : null,
+        caracteristiques(card).join(", ") || null,
+      ].filter(Boolean).join(" · ");
+    }
+
+    // Une ligne par carte, rangee liste du module composants
+    // comme l'onglet Livres : miniature egale face de la carte a
+    // gauche (emplacement uniforme 84 par 112, rendu paresseux),
+    // id, titre complet jamais tronque, metadonnees, pastilles
+    // statut et questions, position si demandee.
+    rangeeCarte(card, observateur, position, liste) {
+      const pastilles = [{
+        label: STATUT_LABELS[card.statut] || card.statut || "Sans statut",
+        variante: "statut-" + (card.statut || "inconnu"),
+      }];
+      if (card.questionsOuvertes.length > 0) {
+        pastilles.push({
+          label: card.questionsOuvertes.length + " question" +
+            (card.questionsOuvertes.length > 1 ? "s" : ""),
+          variante: "questions",
+        });
+      }
+      const row = ComposantsPartages.rangeeListe({
+        document, icone: iconePartagee,
+        classe: "cm-rangee-carte",
+        surlignee: card.path === this.surlignePath,
+        media: this.slotFace(card, "cm-miniature", observateur),
+        mediaLargeur: "84px",
+        mediaHauteur: "112px",
+        sur: card.id || card.path,
+        titre: card.nom || card.titre || "",
+        meta: this.metaCarte(card),
+        pastilles,
+        position: position || null,
+        ariaLabel: "Ouvrir " + (card.nom || card.id || card.path),
+        onClick: () => this.ouvrirFiche(card.path, liste),
+      });
+      row.dataset.path = card.path;
+      return row;
+    }
+
+    // -- Vue En cours : a_reviser puis questions pending, sans
+    // doublon, aucune barre Filtres, vue d'ouverture a droite.
+    renderEnCours(shell) {
+      const counts = counters(this.cards);
+      const file = fileEnCours(this.cards);
+      this.entete(shell, "En cours",
+        counts.aReviser + " à réviser · " + counts.avecQuestions +
+        " avec questions pending · " + file.length + " en cours sur " +
+        counts.total + ", sans doublon");
+      const body = h("div", "omc-liste");
+      if (this.cards.length === 0) {
+        body.appendChild(h("div", "omc-vide",
+          "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
+          " ». Vérifiez le dossier dans les réglages."));
+      } else if (file.length === 0) {
+        body.appendChild(h("div", "omc-vide",
+          "Rien en cours : aucune carte à réviser, aucune question pending."));
+      }
+      const observateur = this.creerObservateurFaces();
+      const contexte = { type: "file", liste: file.map((c) => c.path) };
+      file.forEach((card, index) => {
+        body.appendChild(this.rangeeCarte(card, observateur,
+          (index + 1) + " sur " + file.length, contexte));
+      });
+      shell.appendChild(body);
+    }
+
+    // -- Vue Cartes : rangees pleine largeur par defaut, grille
+    // 2 colonnes en vue secondaire, rendu paresseux dans les deux.
+    renderCartes(shell) {
+      const filtrees = this.filteredCards();
+      this.entete(shell, "Cartes",
+        filtrees.length + " sur " + this.cards.length + " cartes · " +
+        (this.vueCartes === "liste" ? "liste" : "grille"));
+      const body = h("div", "omc-liste");
+      if (this.cards.length === 0) {
+        body.appendChild(h("div", "omc-vide",
+          "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
+          " ». Vérifiez le dossier dans les réglages."));
+      } else if (filtrees.length === 0) {
+        body.appendChild(h("div", "omc-vide", "Aucune carte ne correspond aux filtres."));
+      }
+      const observateur = this.creerObservateurFaces();
+      const contexte = { type: "filtre", liste: filtrees.map((c) => c.path) };
+      if (this.vueCartes === "liste") {
+        for (const card of filtrees) {
+          body.appendChild(this.rangeeCarte(card, observateur, null, contexte));
+        }
+        shell.appendChild(body);
+        return;
+      }
+      const grid = h("div", "cm-grid");
       for (const card of filtrees) {
         const item = h("button", "cm-grid-item" +
           (card.path === this.surlignePath ? " cm-rangee-surlignee" : ""));
         item.type = "button";
         item.dataset.path = card.path;
         item.setAttribute("aria-label", "Ouvrir " + (card.nom || card.id || card.path));
-        const slot = h("span", "cm-face-slot");
-        slot.dataset.path = card.path;
-        slot.appendChild(h("span", "cm-face-placeholder", card.id || ""));
-        item.appendChild(slot);
+        item.appendChild(this.slotFace(card, "cm-face-slot", observateur));
         const caption = h("span", "cm-caption");
         caption.appendChild(h("span", "cm-caption-id", card.id || ""));
         caption.appendChild(h("span", "cm-caption-titre", card.nom || card.titre || ""));
@@ -1840,14 +2147,8 @@ function createPlugin(CoreInput, obsidianInput) {
         caption.appendChild(pastilles);
         item.appendChild(caption);
         item.addEventListener("click", () =>
-          this.ouvrirFiche(card.path, { type: "filtre", liste: filtrees.map((c) => c.path) }));
+          this.ouvrirFiche(card.path, contexte));
         grid.appendChild(item);
-        if (observateur) observateur.observe(slot);
-        else {
-          slot.dataset.rendu = "1";
-          slot.innerHTML = "";
-          slot.appendChild(this.renderFace(card));
-        }
       }
       body.appendChild(grid);
       shell.appendChild(body);
@@ -1857,66 +2158,111 @@ function createPlugin(CoreInput, obsidianInput) {
     renderSets(shell) {
       const sets = setsResume(this.cards);
       this.entete(shell, "Sets", sets.length + " sets · " + this.cards.length + " cartes");
-      const body = h("div", "cm-liste");
-      if (!sets.length) body.appendChild(h("div", "cm-empty", "Aucun set dans les cartes lues."));
+      const body = h("div", "omc-liste");
+      if (!sets.length) body.appendChild(h("div", "omc-vide", "Aucun set dans les cartes lues."));
       for (const set of sets) {
-        const carte = h("button", "cm-set-carte");
-        carte.type = "button";
-        const tete = h("span", "cm-set-tete");
-        tete.appendChild(h("span", "cm-set-nom", set.nom));
-        tete.appendChild(h("span", "cm-set-compte",
-          set.approuvees + " sur " + set.total + " approuvées"));
-        carte.appendChild(tete);
-        const barre = h("span", "cm-barre");
-        const remplissage = h("span", "cm-barre-remplissage cm-barre-verte");
-        remplissage.style.width = (set.total ? Math.round(100 * set.approuvees / set.total) : 0) + "%";
-        barre.appendChild(remplissage);
-        carte.appendChild(barre);
         const formes = Object.entries(set.formes)
           .sort((a, b) => Object.keys(FORMES_LABELS).indexOf(a[0]) -
             Object.keys(FORMES_LABELS).indexOf(b[0]))
           .map(([forme, n]) => (FORMES_LABELS[forme] || forme) + " " + n)
           .join(" · ");
-        carte.appendChild(h("span", "cm-set-meta",
-          formes + (set.questions ? " · " + set.questions + " questions" : "") +
-          (set.aReviser ? " · " + set.aReviser + " à réviser" : "")));
-        carte.addEventListener("click", () => this.poserFiltreEtAllerCartes("set", set.nom));
+        const carte = ComposantsPartages.rangeeListe({
+          document, icone: iconePartagee,
+          classe: "cm-set-carte",
+          titre: set.nom,
+          sous: formes +
+            (set.questions ? " · " + set.questions + " questions" : "") +
+            (set.aReviser ? " · " + set.aReviser + " à réviser" : ""),
+          pastilles: [{
+            label: set.approuvees + " sur " + set.total + " approuvées",
+            variante: "accent2",
+          }],
+          onClick: () => this.poserFiltreEtAllerCartes("set", set.nom),
+        });
+        // Barre de progression, metier sets, dans la zone texte
+        // de la rangee partagee.
+        const barre = h("span", "cm-barre cm-set-barre");
+        const remplissage = h("span", "cm-barre-remplissage cm-barre-verte");
+        remplissage.style.width =
+          (set.total ? Math.round(100 * set.approuvees / set.total) : 0) + "%";
+        barre.appendChild(remplissage);
+        carte.querySelector(".omc-rangee-texte").appendChild(barre);
         body.appendChild(carte);
       }
       shell.appendChild(body);
     }
 
-    // -- Vue Apercu : compteurs drill-down selon les filtres actifs.
+    // -- Vue Apercu : comme les livres, par regroupement le
+    // nombre de cartes et le cout moyen avec denominateur,
+    // recalcules selon les filtres actifs. Toucher une rangee
+    // pose le filtre et bascule en Cartes.
     renderApercu(shell) {
       const filtrees = applyFilters(this.cards, this.filters);
+      const counts = counters(filtrees);
       this.entete(shell, "Aperçu",
-        filtrees.length + " sur " + this.cards.length + " cartes selon les filtres");
-      const body = h("div", "cm-liste");
+        filtrees.length + " sur " + this.cards.length +
+        " cartes selon les filtres");
+      const body = h("div", "omc-liste");
+      const resume = h("section", "cm-apercu-resume");
+      const tuiles = [
+        [String(counts.total), "cartes"],
+        [String(counts.aReviser), "à réviser"],
+        [String(counts.approuvees), "approuvées"],
+        [String(counts.questions), "questions pending sur " +
+          counts.avecQuestions + " cartes"],
+      ];
+      for (const [valeur, label] of tuiles) {
+        const tuile = h("div", "cm-apercu-tuile");
+        tuile.appendChild(h("span", "cm-apercu-tuile-valeur", valeur));
+        tuile.appendChild(h("span", "cm-apercu-tuile-label", label));
+        resume.appendChild(tuile);
+      }
+      resume.appendChild(h("div", "cm-apercu-cout-global",
+        formatCoutMoyen(statsCout(filtrees)) +
+        ", le champ coût ne vit que sur les employés"));
+      body.appendChild(resume);
       const agregats = agregations(filtrees);
       const sections = [
-        ["statut", "Statut"], ["forme", "Forme"], ["age", "Âge"],
-        ["chantier", "Chantier"], ["caracteristique", "Caractéristique"],
+        ["statut", "Statut"], ["set", "Set"], ["forme", "Forme"],
+        ["age", "Âge"], ["chantier", "Chantier"],
+        ["departement", "Département"],
+        ["caracteristique", "Caractéristique"],
         ["questions", "Questions"],
+        ["points_action", "Points d'action"], ["cout", "Coût"],
+        ["passif", "Passif"], ["obligatoire", "Obligatoire"],
+        ["persistant", "Persistant"],
       ];
       for (const [key, label] of sections) {
         const famille = FAMILLES_FILTRES.find((f) => f.key === key);
         const section = h("section", "cm-apercu-section");
         section.appendChild(h("h3", "cm-section-title", label));
-        for (const ligne of agregats[key]) {
+        for (const ligne of agregats[key].filter((l) => l.compte > 0)) {
           const row = h("button", "cm-apercu-rangee");
           row.type = "button";
-          const nom = (famille.labels && famille.labels[ligne.valeur]) || ligne.valeur;
-          row.appendChild(h("span", "cm-apercu-nom", nom));
+          const nom = (famille.labels && famille.labels[ligne.valeur]) ||
+            (key === "age" && ligne.valeur !== "sans"
+              ? "Âge " + ligne.valeur : ligne.valeur);
+          const gauche = h("span", "cm-apercu-gauche");
+          gauche.appendChild(h("span", "cm-apercu-nom", nom));
           const barre = h("span", "cm-barre cm-apercu-barre");
-          const remplissage = h("span", "cm-barre-remplissage cm-barre-orange");
+          const remplissage = h("span",
+            "cm-barre-remplissage " +
+            (key === "statut" && ligne.valeur === "approuvee"
+              ? "cm-barre-verte" : "cm-barre-orange"));
           const proportion = ligne.denominateur
             ? Math.min(100, Math.round(100 * ligne.compte / ligne.denominateur)) : 0;
           remplissage.style.width = proportion + "%";
           barre.appendChild(remplissage);
-          row.appendChild(barre);
-          row.appendChild(h("span", "cm-apercu-compte",
+          gauche.appendChild(barre);
+          row.appendChild(gauche);
+          const droite = h("span", "cm-apercu-droite");
+          droite.appendChild(h("span", "cm-apercu-compte",
             ligne.compte + " sur " + ligne.denominateur));
-          row.addEventListener("click", () => this.poserFiltreEtAllerCartes(key, ligne.valeur));
+          droite.appendChild(h("span", "cm-apercu-cout",
+            formatCoutMoyen({ n: ligne.coutN, moyenne: ligne.coutMoyen })));
+          row.appendChild(droite);
+          row.addEventListener("click", () =>
+            this.poserFiltreEtAllerCartes(key, ligne.valeur));
           section.appendChild(row);
         }
         body.appendChild(section);
@@ -1933,6 +2279,7 @@ function createPlugin(CoreInput, obsidianInput) {
       this.segment = "face";
       this.editing = false;
       this.brouillon = {};
+      this.questionIndex = 0;
       this.panneauFiltres = false;
       this.render();
     }
@@ -1958,7 +2305,7 @@ function createPlugin(CoreInput, obsidianInput) {
             this.surlignePath = null;
             const element = this.contentEl.querySelector(
               '[data-path="' + path + '"]');
-            if (element) element.classList.remove("cm-rangee-surlignee");
+            if (element) element.classList.remove("omc-rangee-surlignee");
           }
         }, 1600);
       }
@@ -1980,55 +2327,44 @@ function createPlugin(CoreInput, obsidianInput) {
       this.segment = "face";
       this.editing = false;
       this.brouillon = {};
+      this.questionIndex = 0;
       this.render();
-      const scrollFiche = this.contentEl.querySelector(".cm-fiche-scroll");
+      const scrollFiche = this.contentEl.querySelector(".omc-fiche-scroll");
       if (scrollFiche) scrollFiche.scrollTop = 0;
     }
 
     renderFiche(shell, card) {
-      const fiche = h("section", "cm-fiche");
-      fiche.setAttribute("aria-label", "Fiche " + (card.nom || card.id || ""));
-
-      const tete = h("header", "cm-fiche-tete");
-      const titres = h("div", "cm-fiche-titres");
-      titres.appendChild(h("div", "cm-fiche-id", card.id || card.path));
-      titres.appendChild(h("div", "cm-fiche-titre", card.nom || card.titre || ""));
-      tete.appendChild(titres);
-      tete.appendChild(pastilleStatut(card.statut));
-      const fermer = button("cm-btn-rond cm-btn-ghost cm-fiche-x", "",
-        () => this.fermerFiche(), "x");
-      fermer.setAttribute("aria-label", "Retour à la liste");
-      tete.appendChild(fermer);
-      fiche.appendChild(tete);
-
-      const segmente = h("div", "cm-segmente");
-      segmente.setAttribute("role", "tablist");
-      for (const segment of [
-        { key: "face", label: "Face" },
-        { key: "modifier", label: "Modifier" },
-        { key: "questions", label: "Questions" },
-      ]) {
-        const btn = h("button", "cm-segment" +
-          (this.segment === segment.key ? " cm-segment-actif" : ""));
-        btn.type = "button";
-        btn.setAttribute("role", "tab");
-        btn.setAttribute("aria-selected", this.segment === segment.key ? "true" : "false");
-        btn.appendChild(h("span", "", segment.label));
-        if (segment.key === "questions" && card.questionsOuvertes.length > 0) {
-          btn.appendChild(h("span", "cm-badge-compteur",
-            String(card.questionsOuvertes.length)));
-        }
-        btn.addEventListener("click", () => {
-          this.capturerBrouillon();
-          this.segment = segment.key;
-          this.editing = segment.key === "modifier";
-          this.render();
-        });
-        segmente.appendChild(btn);
-      }
-      fiche.appendChild(segmente);
-
-      const scroll = h("div", "cm-fiche-scroll");
+      // Fiche fixe et segmente a pastille glissante du module
+      // composants, dock retire par omc-fiche-ouverte sur la
+      // racine, contenu des segments metier cartes.
+      const fiche = ComposantsPartages.fiche({
+        document, icone: iconePartagee,
+        ariaLabel: "Fiche " + (card.nom || card.id || ""),
+        sur: card.id || card.path,
+        titre: card.nom || card.titre || "",
+        pastille: {
+          label: STATUT_LABELS[card.statut] || card.statut || "Sans statut",
+          variante: "statut-" + (card.statut || "inconnu"),
+        },
+        onFermer: () => this.fermerFiche(),
+        fermerLabel: "Retour à la liste",
+        segments: {
+          choix: [
+            { key: "face", label: "Face" },
+            { key: "modifier", label: "Modifier" },
+            { key: "questions", label: "Questions",
+              badge: card.questionsOuvertes.length },
+          ],
+          actif: this.segment,
+          onChange: (key) => {
+            this.capturerBrouillon();
+            this.segment = key;
+            this.editing = key === "modifier";
+            this.render();
+          },
+        },
+      });
+      const scroll = fiche.scroll;
       if (!this.plugin.settings.writeEnabled) {
         scroll.appendChild(h("div", "cm-banner",
           "Écriture désactivée dans les réglages. Le brouillon et le diff restent " +
@@ -2037,9 +2373,12 @@ function createPlugin(CoreInput, obsidianInput) {
       if (this.segment === "face") this.renderSegmentFace(scroll, card);
       else if (this.segment === "modifier") scroll.appendChild(this.renderForm(card));
       else this.renderSegmentQuestions(scroll, card);
-      fiche.appendChild(scroll);
 
-      fiche.appendChild(this.renderBarreActions(card));
+      if (this.segment === "questions" && card.questionsOuvertes.length > 0) {
+        fiche.appendChild(this.renderChatQuestion(card));
+      } else {
+        fiche.appendChild(this.renderBarreActions(card));
+      }
       shell.appendChild(fiche);
     }
 
@@ -2080,59 +2419,285 @@ function createPlugin(CoreInput, obsidianInput) {
       scroll.appendChild(meta);
     }
 
+    questionCourante(card) {
+      const n = card.questionsOuvertes.length;
+      if (!n) return null;
+      this.questionIndex = Math.max(0, Math.min(this.questionIndex, n - 1));
+      return card.questionsOuvertes[this.questionIndex];
+    }
+
+    cleBrouillonChat(card, question) {
+      return card.path + "|" + question.texte;
+    }
+
+    // Question pending presentee comme la question d'introspection
+    // des livres termines : une a la fois, ordre clair, les autres
+    // listees dessous pour basculer, reponse dans la boite de chat
+    // au bas de la fiche.
     renderSegmentQuestions(scroll, card) {
+      if (this.derniereReponse && this.derniereReponse.path === card.path) {
+        const bandeau = h("div", "cm-banner cm-banner-annuler");
+        bandeau.appendChild(h("span", "",
+          "Réponse enregistrée, question fermée."));
+        const annuler = button("cm-btn-annuler-reponse", "Annuler", () =>
+          this.annulerDerniereReponse(card));
+        annuler.disabled = !this.plugin.settings.writeEnabled;
+        if (annuler.disabled) {
+          annuler.title = "Écriture désactivée dans les réglages";
+        }
+        bandeau.appendChild(annuler);
+        scroll.appendChild(bandeau);
+      }
       if (!card.questionsOuvertes.length) {
-        scroll.appendChild(h("div", "cm-empty", "Aucune question ouverte sur cette carte."));
+        scroll.appendChild(h("div", "omc-vide",
+          "Aucune question pending sur cette carte."));
         return;
       }
-      const liste = h("ul", "cm-question-list");
-      for (const question of card.questionsOuvertes) {
-        const item = h("li", "cm-question-item");
-        item.appendChild(h("span", "cm-question-texte", question.texte));
-        if (question.attribution) {
-          item.appendChild(h("span", "cm-attribution", question.attribution));
-        }
-        liste.appendChild(item);
+      const question = this.questionCourante(card);
+      const carte = h("section", "cm-question-courante");
+      carte.appendChild(h("div", "cm-question-label",
+        "Question pending " + (this.questionIndex + 1) + " sur " +
+        card.questionsOuvertes.length));
+      carte.appendChild(h("p", "cm-question-texte-grand", question.texte));
+      if (question.attribution) {
+        carte.appendChild(h("div", "cm-attribution",
+          "Source : " + question.attribution));
       }
-      scroll.appendChild(liste);
-      scroll.appendChild(h("p", "cm-dialog-text",
-        "Répondre se fait dans Modifier, avec attribution explicite."));
+      carte.appendChild(h("p", "cm-dialog-text",
+        "Répondre dans la boîte ci-dessous ferme cette question et " +
+        "enregistre la réponse dans la note, attribuée à Nicolas."));
+      scroll.appendChild(carte);
+      if (card.questionsOuvertes.length > 1) {
+        const liste = h("div", "cm-question-autres");
+        liste.appendChild(h("div", "cm-question-label", "Autres questions pending"));
+        card.questionsOuvertes.forEach((autre, index) => {
+          if (index === this.questionIndex) return;
+          const row = h("button", "cm-question-item cm-question-bouton");
+          row.type = "button";
+          row.appendChild(h("span", "cm-question-texte",
+            (index + 1) + ". " + autre.texte));
+          row.addEventListener("click", () => {
+            this.questionIndex = index;
+            this.render();
+          });
+          liste.appendChild(row);
+        });
+        scroll.appendChild(liste);
+      }
+    }
+
+    // Boite de chat au pouce du module partage, pleine largeur,
+    // envoi qui ne vole jamais le focus, Entrée envoie et
+    // Maj+Entrée garde le saut de ligne, brouillon par question
+    // conserve si l'envoi echoue ou si le diff est annule,
+    // autocomplete wikiliens du module partage sur [[ et @.
+    // L'envoi ne fait que proposer le diff, rien n'est ecrit
+    // sans confirmation, et il reste desactive avec sa raison
+    // ecrite tant que l'ecriture est desactivee par defaut.
+    // Le X natif du clavier compose avec le chat par la classe
+    // omc-clavier-natif posee au focus, envoi 38 empile au-dessus
+    // du X, aligne sur son centre, comme l'explorateur.
+    renderChatQuestion(card) {
+      const question = this.questionCourante(card);
+      const cle = this.cleBrouillonChat(card, question);
+      const writeEnabled = this.plugin.settings.writeEnabled;
+      const barre = ChatPartage.createBarreChat({
+        document,
+        classe: "cm-chat-question",
+        placeholder: "Écris ta réponse",
+        disabled: !writeEnabled,
+        labels: { envoyer: "Envoyer la réponse" },
+        clavier: {
+          hauteurApprise: this.plugin.hauteurClavierApprise || 0,
+          onHauteurApprise: (hauteur) => {
+            this.plugin.hauteurClavierApprise = hauteur;
+          },
+          onFocus: () => {
+            const shell = this.contentEl.querySelector(".cm-shell");
+            if (shell) shell.classList.add("omc-clavier-natif");
+          },
+          onBlur: () => {
+            // Retrait differe : un choix d'autocomplete qui
+            // rend le focus au champ ne doit pas retirer la
+            // composition avec le X natif.
+            const win = this.contentEl.ownerDocument.defaultView;
+            const retirer = () => {
+              if (this.contentEl.ownerDocument.activeElement ===
+                  barre.champ) return;
+              const shell = this.contentEl.querySelector(".cm-shell");
+              if (shell) shell.classList.remove("omc-clavier-natif");
+            };
+            if (win && win.setTimeout) win.setTimeout(retirer, 0);
+            else retirer();
+          },
+        },
+        onSend: (texte) => {
+          if (!writeEnabled) {
+            return { ok: false,
+              message: "Écriture désactivée dans les réglages." };
+          }
+          this.brouillonChat[cle] = barre.champ.value;
+          let resultat;
+          try {
+            resultat = buildReponseQuestion(card.rawContent, card,
+              question, texte);
+          } catch (error) {
+            new Notice("Card Maker : " + (error && error.message));
+            return { ok: false,
+              message: (error && error.message) || "Réponse refusée." };
+          }
+          this.proposeWriteContenu(card, resultat.content,
+            "Réponse à la question de " + (card.nom || card.id || card.path),
+            false, {
+              type: "reponse",
+              question: question.texte,
+              bloc: resultat.bloc,
+              brouillonCle: cle,
+            });
+          return { ok: true, message: "" };
+        },
+      });
+      barre.setAttribute("aria-label", "Répondre à la question pending");
+      this.barreChat = barre;
+
+      // Tete metier : precedente, position, suivante.
+      const tete = h("div", "cm-chat-tete");
+      const position = this.positionFiche();
+      const precedente = button("omc-btn-nav cm-btn-nav-petit", "",
+        () => this.allerCarteRelative(-1), "precedent");
+      precedente.setAttribute("aria-label", "Carte précédente");
+      precedente.disabled = !position || position.index === 0;
+      tete.appendChild(precedente);
+      tete.appendChild(h("span", "cm-chat-position",
+        "Question " + (this.questionIndex + 1) + " sur " +
+        card.questionsOuvertes.length +
+        (position ? " · carte " + (position.index + 1) + " sur " +
+          position.total : "")));
+      const suivante = button("omc-btn-nav cm-btn-nav-petit", "",
+        () => this.allerCarteRelative(1), "suivant");
+      suivante.setAttribute("aria-label", "Carte suivante");
+      suivante.disabled = !position || position.index >= position.total - 1;
+      tete.appendChild(suivante);
+      barre.insertBefore(tete, barre.querySelector(".omc-chat-ligne"));
+
+      const raison = h("p", "cm-chat-raison",
+        writeEnabled
+          ? "Entrée envoie, Maj+Entrée garde le saut de ligne. [[ lie une carte."
+          : "Écriture désactivée dans les réglages : l'envoi reste " +
+            "désactivé, ta réponse est gardée en brouillon.");
+      barre.appendChild(raison);
+
+      // Brouillon de cette question, restaure sans declencher
+      // l'autocomplete, envoi recalcule a la main.
+      barre.champ.value = this.brouillonChat[cle] || "";
+      barre.champ.setAttribute("aria-label",
+        "Ta réponse à la question pending");
+      barre.envoyer.disabled = !barre.champ.value.trim() || !writeEnabled;
+      barre.envoyer.title = writeEnabled
+        ? "Envoyer la réponse"
+        : "Envoi désactivé, écriture désactivée dans les réglages";
+      barre.champ.addEventListener("input", () => {
+        this.brouillonChat[cle] = barre.champ.value;
+        const shell = this.contentEl.querySelector(".cm-shell");
+        if (shell) shell.classList.add("omc-clavier-natif");
+      });
+      barre.champ.addEventListener("pointerdown", () => {
+        const shell = this.contentEl.querySelector(".cm-shell");
+        if (shell) shell.classList.add("omc-clavier-natif");
+      });
+
+      const autocomplete = AutocompletePartage.installerAutocomplete({
+        champ: barre.champ,
+        conteneur: barre,
+        suggestions: () => suggestionsCartes(this.cards),
+        limite: 4,
+      });
+      // Le handler Entrée du chat partage est installe avant
+      // celui de l'autocomplete, qui ne peut donc pas passer
+      // avant sur le champ lui-meme : capture sur la barre,
+      // Entrée choisit la suggestion ouverte sans envoyer.
+      barre.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || !autocomplete ||
+            autocomplete.panneau.hidden) return;
+        const choix = autocomplete.panneau.querySelector(
+          ".omc-autocomplete-choix.actif") ||
+          autocomplete.panneau.querySelector(".omc-autocomplete-choix");
+        if (!choix) return;
+        event.preventDefault();
+        event.stopPropagation();
+        choix.click();
+      }, true);
+      return barre;
+    }
+
+    async annulerDerniereReponse(card) {
+      const derniere = this.derniereReponse;
+      if (!derniere || derniere.path !== card.path) return;
+      if (!this.plugin.settings.writeEnabled) {
+        new Notice("Écriture désactivée dans les réglages Card Maker.");
+        return;
+      }
+      const file = this.app.vault.getAbstractFileByPath(derniere.path);
+      if (!file) {
+        new Notice("Le fichier n'existe plus, annulation impossible.");
+        return;
+      }
+      const current = await this.app.vault.read(file);
+      const restaure = annulerReponseQuestion(current,
+        { texte: derniere.question }, derniere.bloc);
+      if (restaure === null) {
+        new Notice("Annulation refusée : le bloc enregistré a changé " +
+          "ou est introuvable. Rien n'a été écrit.");
+        return;
+      }
+      await this.app.vault.modify(file, restaure);
+      this.derniereReponse = null;
+      new Notice("Réponse annulée, question rouverte.");
+      await this.reload(true);
+      this.segment = "questions";
+      const relu = this.selectedCard();
+      if (relu) {
+        const index = relu.questionsOuvertes.findIndex((q) =>
+          q.texte === derniere.question);
+        if (index !== -1) this.questionIndex = index;
+      }
+      this.render();
     }
 
     renderBarreActions(card) {
-      const barre = h("div", "cm-barre-actions");
       const position = this.positionFiche();
-      const precedente = button("cm-btn-nav", "", () => this.allerCarteRelative(-1), "precedent");
-      precedente.setAttribute("aria-label", "Carte précédente");
-      precedente.disabled = !position || position.index === 0;
-      barre.appendChild(precedente);
-
+      let action;
       if (this.segment === "modifier") {
-        barre.appendChild(button("cm-btn-action cm-btn-diff", "Voir le diff",
-          () => this.submitForm(card), "check"));
+        action = { label: "Voir le diff", icone: "check",
+          classe: "cm-btn-diff", onClick: () => this.submitForm(card) };
       } else if (card.statut === "a_reviser") {
-        barre.appendChild(button("cm-btn-action cm-btn-approuver", "Approuver",
-          () => this.proposerStatut(card, "approuvee"), "check"));
+        action = { label: "Approuver", icone: "check",
+          classe: "cm-btn-approuver",
+          onClick: () => this.proposerStatut(card, "approuvee") };
       } else if (card.statut === "approuvee") {
-        barre.appendChild(button("cm-btn-action cm-btn-a-reviser", "À réviser",
-          () => this.proposerStatut(card, "a_reviser"), "revision"));
+        action = { label: "À réviser", icone: "revision",
+          classe: "cm-btn-a-reviser",
+          onClick: () => this.proposerStatut(card, "a_reviser") };
       } else {
-        const neutre = button("cm-btn-action", STATUT_LABELS[card.statut] || "Statut",
-          () => {}, "check");
-        neutre.disabled = true;
-        barre.appendChild(neutre);
+        action = { label: STATUT_LABELS[card.statut] || "Statut",
+          icone: "check", disabled: true, onClick: () => {} };
       }
-
-      const suivante = button("cm-btn-nav", "", () => this.allerCarteRelative(1), "suivant");
-      suivante.setAttribute("aria-label", "Carte suivante");
-      suivante.disabled = !position || position.index >= position.total - 1;
-      barre.appendChild(suivante);
-
-      if (position) {
-        barre.appendChild(h("span", "cm-position",
-          (position.index + 1) + " sur " + position.total));
-      }
-      return barre;
+      return ComposantsPartages.barreActions({
+        document, icone: iconePartagee,
+        precedent: {
+          label: "Carte précédente",
+          disabled: !position || position.index === 0,
+          onClick: () => this.allerCarteRelative(-1),
+        },
+        action,
+        suivant: {
+          label: "Carte suivante",
+          disabled: !position || position.index >= position.total - 1,
+          onClick: () => this.allerCarteRelative(1),
+        },
+        position: position
+          ? (position.index + 1) + " sur " + position.total : null,
+      });
     }
 
     proposerStatut(card, statut) {
@@ -2171,43 +2736,47 @@ function createPlugin(CoreInput, obsidianInput) {
       return input;
     }
 
-    // Chips de formulaire, choix unique ou multiple, etat dans le
-    // brouillon pour survivre aux changements de segment.
+    // Chips de formulaire du module composants, choix unique ou
+    // multiple, etat dans le brouillon pour survivre aux
+    // changements de segment.
     champChips(field, options, valeurInitiale, multiple) {
-      const wrap = h("div", "cm-chips cm-chips-formulaire");
-      wrap.dataset.field = field;
       const courant = this.brouillon[field] !== undefined
         ? this.brouillon[field]
         : multiple ? asArray(valeurInitiale).map(asText) : asText(valeurInitiale);
       this.brouillon[field] = courant;
-      for (const option of options) {
-        const valeur = typeof option === "string" ? option : option.value;
-        const label = typeof option === "string" ? option : option.label;
-        const actif = multiple ? courant.includes(valeur) : courant === valeur;
-        const chip = h("button", "cm-chip" + (actif ? " cm-chip-actif" : "") +
-          (field === "statut" ? " cm-chip-statut-" + valeur : ""));
-        chip.type = "button";
-        chip.textContent = label;
-        chip.dataset.valeur = valeur;
-        chip.setAttribute("aria-pressed", actif ? "true" : "false");
-        chip.addEventListener("click", () => {
+      const wrap = ComposantsPartages.chips({
+        document, icone: iconePartagee,
+        classe: "cm-chips-formulaire",
+        valeurs: options.map((option) => {
+          const valeur = typeof option === "string" ? option : option.value;
+          const label = typeof option === "string" ? option : option.label;
+          return {
+            valeur,
+            label,
+            actif: multiple ? courant.includes(valeur) : courant === valeur,
+            classe: field === "statut" ? "cm-chip-statut-" + valeur : "",
+          };
+        }),
+        onToggle: (valeur) => {
           if (multiple) {
             const liste = this.brouillon[field].slice();
             const index = liste.indexOf(valeur);
             if (index === -1) liste.push(valeur);
             else liste.splice(index, 1);
             // Ordre fixe du vocabulaire, pas ordre de toucher.
-            const ordre = options.map((o) => typeof o === "string" ? o : o.value);
+            const ordre = options.map((o) =>
+              typeof o === "string" ? o : o.value);
             liste.sort((a, b) => ordre.indexOf(a) - ordre.indexOf(b));
             this.brouillon[field] = liste;
           } else {
-            this.brouillon[field] = this.brouillon[field] === valeur && field === "age"
-              ? "" : valeur;
+            this.brouillon[field] =
+              this.brouillon[field] === valeur && field === "age"
+                ? "" : valeur;
           }
           this.render();
-        });
-        wrap.appendChild(chip);
-      }
+        },
+      });
+      wrap.dataset.field = field;
       return wrap;
     }
 
@@ -2498,6 +3067,12 @@ function createPlugin(CoreInput, obsidianInput) {
         new Notice("Card Maker : " + (error && error.message));
         return;
       }
+      this.proposeWriteContenu(card, newContent, label, approbation, null);
+    }
+
+    // Meme diff et meme garde hash, contenu deja construit, par
+    // exemple la reponse chat avec son bloc exact a annuler.
+    proposeWriteContenu(card, newContent, label, approbation, options) {
       if (newContent === card.rawContent) {
         new Notice("Aucun changement à écrire.");
         this.render();
@@ -2511,6 +3086,7 @@ function createPlugin(CoreInput, obsidianInput) {
         label,
         approbation: Boolean(approbation),
         questions: approbation ? card.questionsOuvertes.slice() : [],
+        options: options || null,
       };
       this.render();
     }
@@ -2583,10 +3159,25 @@ function createPlugin(CoreInput, obsidianInput) {
         this.render();
         return;
       }
-      const current = await this.app.vault.read(file);
-      const currentHash = await sha256Hex(current);
-      const baseHash = pending.baseHash || (await sha256Hex(pending.baseContent));
-      if (currentHash !== baseHash) {
+      // Garde d'empreinte du module partage ecriture.js :
+      // relire, comparer a l'empreinte de lecture, ecrire
+      // seulement si inchange, brouillon conserve en conflit.
+      // La relecture est double, comme avant, juste avant
+      // l'ecriture.
+      const resultat = await EcriturePartagee.ecrireSiInchange({
+        lire: async () => {
+          const current = await this.app.vault.read(file);
+          const baseHash = pending.baseHash ||
+            (await sha256Hex(pending.baseContent));
+          if ((await sha256Hex(current)) !== baseHash) return current;
+          return this.app.vault.read(file);
+        },
+        ecrire: (contenu) => this.app.vault.modify(file, contenu),
+        baseHash: pending.baseHash || null,
+        baseContent: pending.baseContent,
+        newContent: pending.newContent,
+      });
+      if (!resultat.ok) {
         this.conflict = {
           path: pending.path,
           draftContent: pending.newContent,
@@ -2599,12 +3190,25 @@ function createPlugin(CoreInput, obsidianInput) {
         this.render();
         return;
       }
-      await this.app.vault.modify(file, pending.newContent);
       delete this.plugin.drafts[pending.path];
       this.pendingWrite = null;
       this.editing = false;
       this.brouillon = {};
       new Notice("Écrit dans " + pending.path + ".");
+      // Reponse chat : on reste sur la carte, la question suivante
+      // pending prend la place, brouillon efface, annulation prete.
+      if (pending.options && pending.options.type === "reponse") {
+        this.derniereReponse = {
+          path: pending.path,
+          question: pending.options.question,
+          bloc: pending.options.bloc,
+        };
+        delete this.brouillonChat[pending.options.brouillonCle];
+        await this.reload(true);
+        this.segment = "questions";
+        this.render();
+        return;
+      }
       // Compteurs recalcules dans la meme session, avancement
       // automatique a la suivante en mode file.
       const position = this.positionFiche();
@@ -3245,6 +3849,15 @@ module.exports = {
   buildSheetHtml,
   chantiersDerives,
   fileRevision,
+  fileEnCours,
+  coutCarte,
+  statsCout,
+  formatCoutMoyen,
+  buildReponseQuestion,
+  retirerBlocExact,
+  annulerReponseQuestion,
+  suggestionsLiens,
+  declencheurLien,
   trierCartes,
   agregations,
   setsResume,
@@ -3261,4 +3874,7 @@ module.exports = {
   applyAssetFonts,
   fontFaceCss,
   assetsStateLabel,
+  modulesPartages: { IconesPartagees, FiltresPartages,
+    ChromeNatifPartage, ComposantsPartages, ChatPartage,
+    AutocompletePartage, EcriturePartagee },
 };

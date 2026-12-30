@@ -14,7 +14,9 @@ import pathlib
 import subprocess
 import sys
 
-MODULES = ["chrome-natif.js", "icones.js", "filtres.js"]
+MODULES = ["chrome-natif.js", "icones.js", "filtres.js",
+           "composants.js", "chat.js", "autocomplete.js",
+           "ecriture.js", "commun.css"]
 BASE = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -25,7 +27,7 @@ def empreinte(chemin):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", required=True,
-                        help="copie locale de obsidian-mobile-commun")
+                        help="copie locale de obsidian-iphone-utils")
     parser.add_argument("--apply", action="store_true",
                         help="copier les modules au lieu de seulement comparer")
     args = parser.parse_args()

@@ -86,14 +86,17 @@ async function main() {
   fs.mkdirSync(sortie, { recursive: true });
   const harnais = "file://" + path.join(__dirname, "harnais.html");
   const scenarios = [
-    ["revision", ""],
+    ["en-cours", ""],
     ["cartes", "?vue=cartes"],
+    ["cartes-grille", "?vue=cartes-grille"],
     ["filtres", "?vue=filtres"],
     ["sets", "?vue=sets"],
     ["apercu", "?vue=apercu"],
     ["fiche", "?vue=fiche"],
     ["modifier", "?vue=modifier"],
     ["questions", "?vue=questions"],
+    ["chat", "?vue=chat"],
+    ["chat-clavier", "?vue=chat-clavier"],
     ["diff", "?vue=diff"],
   ];
   const chrome = findChrome();

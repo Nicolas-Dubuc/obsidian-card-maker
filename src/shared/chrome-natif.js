@@ -1,6 +1,6 @@
 "use strict";
 /*
- * Module partage obsidian-mobile-commun : chrome natif Obsidian
+ * Module partage obsidian-iphone-utils : chrome natif Obsidian
  * 1.16 et chrome d'interface au pouce.
  *
  * Fait de plateforme : Obsidian 1.16 rend ses boutons natifs hors
@@ -199,9 +199,25 @@ const ChromeNatifPartage = (() => {
 
   /*
    * Chrome d'interface : tap vide bascule, defilement masque.
-   * options : root (element qui defile), shell() -> element portant
-   * la classe de masquage, hiddenClass, interactiveSelector,
-   * isSheetOpen(), onChange(visible).
+   * Geste complet debugue dans l'explorateur, pas un simple
+   * click : pointerdown, move, up suivis, deplacement de plus
+   * de 10 px lu comme defilement qui masque, tap de 500 ms
+   * maximum, momentum de defilement ignore, selection de texte
+   * respectee, second doigt annule, panneau ouvert ferme au
+   * tap dehors sans basculer, molette et scroll masquent.
+   * Cartes, boutons, champs, panneaux et fiche ne declenchent
+   * jamais le basculement. Le chat de fiche ne fait pas partie
+   * de ce chrome et reste toujours visible.
+   * options : root (element qui recoit les gestes, capture),
+   * shell() -> element portant la classe de masquage,
+   * hiddenClass, interactiveSelector, isSheetOpen(),
+   * isPanelOpen(), onTapOutsidePanel(), onChange(visible),
+   * containers() -> elements a passer en aria-hidden et inert
+   * quand masque, isBlocked() -> geste interdit (fiche, voile,
+   * champ focalise, ecran large), onHide() -> fermer le
+   * panneau filtres quand le chrome se masque.
+   * Repli click conserve pour les environnements sans pointer
+   * events, ignore s'il suit un geste pointer deja traite.
    */
   function createInterfaceChrome(options) {
     const root = options.root;
@@ -211,10 +227,22 @@ const ChromeNatifPartage = (() => {
     let visible = true;
     let lastScrollTop = 0;
     let ignoreScrollUntil = 0;
+    let geste = null;
+    let dernierDefilement = -10000;
+    let dernierGesteDefilement = -10000;
+    let dernierGesteTraite = 0;
 
     function apply() {
       const shell = options.shell && options.shell();
       if (shell) shell.classList.toggle(hiddenClass, !visible);
+      if (options.containers) {
+        for (const el of options.containers() || []) {
+          if (!el) continue;
+          el.setAttribute("aria-hidden", visible ? "false" : "true");
+          if ("inert" in el) el.inert = !visible;
+        }
+      }
+      if (!visible && options.onHide) options.onHide();
       if (options.onChange) options.onChange(visible);
     }
     function show() {
@@ -234,38 +262,165 @@ const ChromeNatifPartage = (() => {
       ignoreScrollUntil = Date.now() + (ms || 400);
       lastScrollTop = root.scrollTop;
     }
+    function bloque() {
+      if (options.isSheetOpen && options.isSheetOpen()) return true;
+      if (options.isBlocked && options.isBlocked()) return true;
+      return false;
+    }
+    function cibleVide(cible) {
+      return Boolean(cible && cible.closest &&
+        !cible.closest(interactive));
+    }
+    function maintenant() {
+      return typeof performance !== "undefined" && performance.now
+        ? performance.now() : Date.now();
+    }
 
+    function onPointerDown(event) {
+      if (bloque() || event.isPrimary === false) {
+        geste = null;
+        return;
+      }
+      if (geste && geste.id !== event.pointerId) {
+        geste.annule = true;
+        return;
+      }
+      geste = { id: event.pointerId, x: event.clientX,
+        y: event.clientY, debut: maintenant(),
+        cible: event.target, bouge: false, annule: false,
+        momentum: maintenant() - dernierDefilement < 250 };
+    }
+    function onPointerMove(event) {
+      if (!geste || geste.id !== event.pointerId) return;
+      const dx = event.clientX - geste.x;
+      const dy = event.clientY - geste.y;
+      if (Math.hypot(dx, dy) > 10) {
+        geste.bouge = true;
+        dernierGesteDefilement = maintenant();
+        if (!bloque() && visible) hide();
+      }
+    }
+    function onPointerUp(event) {
+      if (!geste || geste.id !== event.pointerId) return;
+      const g = geste;
+      geste = null;
+      if (g.bouge || g.annule || g.momentum ||
+          maintenant() - g.debut > 500 || bloque()) return;
+      const doc = root.ownerDocument;
+      const selection = doc && doc.defaultView &&
+        doc.defaultView.getSelection &&
+        String(doc.defaultView.getSelection() || "");
+      if (selection) return;
+      dernierGesteTraite = Date.now();
+      if (options.isPanelOpen && options.isPanelOpen()) {
+        if (cibleVide(g.cible) && options.onTapOutsidePanel) {
+          options.onTapOutsidePanel();
+        }
+        return;
+      }
+      if (cibleVide(g.cible)) toggle();
+    }
+    function onPointerCancel() { geste = null; }
+    function onWheel(event) {
+      if (bloque()) return;
+      if (event.target && event.target.closest &&
+          options.scrollIgnoreSelector &&
+          event.target.closest(options.scrollIgnoreSelector)) return;
+      if (Math.abs(event.deltaX || 0) + Math.abs(event.deltaY || 0) > 4) {
+        dernierGesteDefilement = maintenant();
+        if (visible) hide();
+      }
+    }
     function onClick(event) {
-      if (options.isSheetOpen && options.isSheetOpen()) return;
-      const target = event.target;
-      if (target && target.closest && target.closest(interactive)) return;
+      // Repli sans pointer events, jamais en double du geste.
+      if (Date.now() - dernierGesteTraite < 700) return;
+      if (bloque()) return;
+      if (!cibleVide(event.target)) return;
       if (options.isPanelOpen && options.isPanelOpen()) {
         if (options.onTapOutsidePanel) options.onTapOutsidePanel();
         return;
       }
       toggle();
     }
-    function onScroll() {
+    function onScroll(event) {
+      dernierDefilement = maintenant();
       const top = root.scrollTop;
       const delta = top - lastScrollTop;
       lastScrollTop = top;
       if (Date.now() < ignoreScrollUntil) return;
-      if (options.isSheetOpen && options.isSheetOpen()) return;
-      if (Math.abs(delta) > 4) hide();
+      if (bloque() || !visible) return;
+      if (event && event.target && event.target !== root &&
+          event.target.closest && options.scrollIgnoreSelector &&
+          event.target.closest(options.scrollIgnoreSelector)) return;
+      if (Math.abs(delta) > 4 ||
+          maintenant() - dernierGesteDefilement < 1500) hide();
     }
 
+    root.addEventListener("pointerdown", onPointerDown, true);
+    root.addEventListener("pointermove", onPointerMove, true);
+    root.addEventListener("pointerup", onPointerUp, true);
+    root.addEventListener("pointercancel", onPointerCancel, true);
+    root.addEventListener("wheel", onWheel,
+      { capture: true, passive: true });
     root.addEventListener("click", onClick);
-    root.addEventListener("scroll", onScroll, { passive: true });
+    root.addEventListener("scroll", onScroll,
+      { capture: true, passive: true });
     apply();
 
     function destroy() {
+      root.removeEventListener("pointerdown", onPointerDown, true);
+      root.removeEventListener("pointermove", onPointerMove, true);
+      root.removeEventListener("pointerup", onPointerUp, true);
+      root.removeEventListener("pointercancel", onPointerCancel, true);
+      root.removeEventListener("wheel", onWheel, true);
       root.removeEventListener("click", onClick);
-      root.removeEventListener("scroll", onScroll);
+      root.removeEventListener("scroll", onScroll, true);
     }
     return { show, hide, toggle, isVisible, ignoreScroll, apply, destroy };
   }
 
-  return { createNativeChrome, createInterfaceChrome };
+  /*
+   * Geometrie du haut, planchers Dynamic Island independants
+   * des insets mesures : la sonde peut rendre zero, un zero
+   * mesure n'est pas une verite. Ilot environ y11 a 48,
+   * controles a partir de y62, contenu des y68, sliders du
+   * haut a y120, reserve jusqu'a y112. Chaque mesure bornee.
+   * mesures : {zoneSure, hautEntete, basEntete, gaucheEntete,
+   * droiteEntete, zoneSureBas, telephone}
+   */
+  function geometrieHaut(mesures) {
+    const m = mesures || {};
+    const borner = (v, max, defaut) => {
+      if (v === null || v === undefined) return defaut;
+      const n = Number(v);
+      return isFinite(n) ? Math.max(0, Math.min(max, n)) : defaut;
+    };
+    const telephone = m.telephone !== false;
+    const zoneSure = Math.max(telephone ? 59 : 0,
+      borner(m.zoneSure, 90, 59));
+    const basEntete = Math.max(telephone ? 112 : 0, zoneSure,
+      borner(m.basEntete, 240, 112));
+    const hautEntete = Math.max(telephone ? 62 : 0,
+      Math.min(basEntete, borner(m.hautEntete, 240, 62)));
+    const gaucheEntete = borner(m.gaucheEntete, 200, 64);
+    const droiteEntete = Math.max(gaucheEntete + 120,
+      borner(m.droiteEntete, 1200, 286));
+    return {
+      zoneSure,
+      hautEntete,
+      basEntete,
+      gaucheEntete,
+      droiteEntete,
+      zoneSureBas: borner(m.zoneSureBas, 90, 34),
+      reserveContenu: zoneSure + 9,
+      slidersHaut: basEntete + 8,
+      margeCoin: 18,
+      dockBas: 18,
+      utilitaireBas: 92,
+    };
+  }
+
+  return { createNativeChrome, createInterfaceChrome, geometrieHaut };
 })();
 
 /* __EXPORTS_PARTAGES__ */
