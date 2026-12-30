@@ -215,6 +215,27 @@ ok(!internals.diffLines(original, updated).some((row) => row.text.includes("…"
     });
     ok(applied2.loaded === 1 && styleEl && styleEl.textContent.includes("@font-face"), "font-face fallback");
     ok(styleEl.textContent.includes("data:font/woff2;base64,"), "font-face data uri");
+    // Export planche : polices embarquees si bundle present, repli sinon.
+    const fauxCore = { buildTree: () => ({}),
+      treeSvg: () => '<svg viewBox="0 0 10 10"><text font-family="Famille Test">X</text></svg>' };
+    const carteTest = [{ id: "T-01", titre: "Carte test" }];
+    const sansPolices = ui.buildSheetHtml(fauxCore, carteTest, "Planche test", null);
+    ok(!sansPolices.includes("@font-face"), "export sans assets, aucun font-face");
+    const avecPolices = ui.buildSheetHtml(fauxCore, carteTest, "Planche test", {
+      fonts: bundle.fonts,
+      licenses: [{ file: "LICENSE-test.txt", text: "Licence <test> & avis" }],
+    });
+    ok(avecPolices.includes("@font-face"), "export avec assets, font-face present");
+    ok(avecPolices.includes("data:font/woff2;base64,"), "export police en data uri");
+    ok(avecPolices.includes("Licences des polices"), "export licences jointes");
+    ok(avecPolices.includes("Licence &lt;test&gt; &amp; avis"), "export licence echappee");
+    ok(avecPolices.length > sansPolices.length, "export avec polices plus gros");
+    const bundleLicences = await ui.loadAssetsBundle(async (path) => ({
+      "Dossier/assets.json": JSON.stringify({
+        fonts: [], icons: {}, licenses: ["LICENSE-a.txt", "../secret.txt"] }),
+      "Dossier/LICENSE-a.txt": "Texte de licence",
+    })[path] || null, "Dossier");
+    ok(bundleLicences.licenses.length === 1, "licences lues, chemin refuse ignore");
   }
   console.log("OK", checks, "checks");
 })().catch((error) => { console.error(error); process.exit(1); });

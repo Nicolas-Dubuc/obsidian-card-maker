@@ -1852,7 +1852,14 @@ function parseAssetsManifest(text) {
       icons[key] = { file, color };
     }
   }
-  return { fonts, icons };
+  const licenses = [];
+  if (Array.isArray(data.licenses)) {
+    for (const entry of data.licenses) {
+      const file = String(entry || "").trim();
+      if (file && joinVaultPath("", file) !== null) licenses.push(file);
+    }
+  }
+  return { fonts, icons, licenses };
 }
 
 // Contenu interne d'un SVG (sans la balise svg externe), nettoye des
@@ -1907,6 +1914,7 @@ async function loadAssetsBundle(readText, folder) {
     folder: base,
     fonts: [],
     icons: {},
+    licenses: [],
     fontCount: 0,
     iconCount: 0,
     errors: [],
@@ -1958,6 +1966,12 @@ async function loadAssetsBundle(readText, folder) {
     }
     state.icons[key] = inner;
   }
+  for (const file of manifest.licenses || []) {
+    try {
+      const text = await readText(joinVaultPath(base, file));
+      if (text) state.licenses.push({ file, text: String(text) });
+    } catch (error) { /* licence illisible, export sans elle. */ }
+  }
   state.fontCount = state.fonts.length;
   state.iconCount = Object.keys(state.icons).length;
   const wanted = manifest.fonts.length + Object.keys(manifest.icons).length;
@@ -1972,6 +1986,16 @@ async function loadAssetsBundle(readText, folder) {
     state.status = "error";
   }
   return state;
+}
+
+function fontFaceCss(font) {
+  if (!font || !font.family || !font.base64) return "";
+  const clean = String(font.base64).replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) return "";
+  return '@font-face { font-family: "' + escapeCssString(font.family) +
+    '"; font-weight: ' + (font.weight || 400) + "; font-style: " +
+    (font.style || "normal") + '; src: url(data:font/woff2;base64,' +
+    clean + ') format("woff2"); }';
 }
 
 function escapeCssString(value) {
@@ -2018,12 +2042,8 @@ async function applyAssetFonts(fonts, env) {
         }
       }
       if (!ok && font.base64) {
-        fallbackRules.push(
-          '@font-face { font-family: "' + escapeCssString(font.family) +
-            '"; font-weight: ' + font.weight + "; font-style: " + font.style +
-            '; src: url(data:font/woff2;base64,' +
-            String(font.base64).replace(/\s+/g, "") + ') format("woff2"); }'
-        );
+        const rule = fontFaceCss(font);
+        if (rule) fallbackRules.push(rule);
         ok = true;
       }
       if (ok) result.loaded++;
@@ -2598,7 +2618,19 @@ function diffLines(before, after) {
 // Planche HTML d'export : meme arbre, meme SVG que la fiche.
 // ---------------------------------------------------------------------------
 
-function buildSheetHtml(core, cards, title) {
+// assets optionnel : { fonts: [{family, weight, style, base64}],
+// licenses: [{file, text}] } lu depuis le bundle du vault. Les
+// polices sont embarquees en data URI pour un export autonome et
+// fidele sur n'importe quelle machine, licences jointes en pied de
+// planche. Sans assets, export inchange, repli polices systeme.
+function buildSheetHtml(core, cards, title, assets) {
+  const fonts = (assets && assets.fonts) || [];
+  const fontRules = fonts.map(fontFaceCss).filter(Boolean);
+  const licenses = ((assets && assets.licenses) || [])
+    .filter((entry) => entry && entry.text);
+  const firstFamily = fontRules.length && fonts[0] && fonts[0].family
+    ? '"' + escapeCssString(fonts[0].family) + '",'
+    : "";
   const faces = cards
     .map((card) => {
       let svg = "";
@@ -2621,12 +2653,16 @@ function buildSheetHtml(core, cards, title) {
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     "<title>" + escapeHtml(title) + "</title>",
     "<style>",
-    "*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:12mm;color:#111}",
+    fontRules.join("\n"),
+    "*{box-sizing:border-box}body{font-family:" + firstFamily +
+      "system-ui,sans-serif;margin:12mm;color:#111}",
     "h1{font-size:16pt;margin:0 0 6mm}.cm-sheet-grid{display:grid;",
     "grid-template-columns:repeat(auto-fill,minmax(58mm,1fr));gap:6mm}",
     ".cm-sheet-card{margin:0;break-inside:avoid}.cm-sheet-face svg{width:100%;height:auto;display:block}",
     "figcaption{font-size:9pt;color:#444;margin-top:2mm;text-align:center}",
     ".cm-sheet-note{font-size:9pt;color:#555;margin-top:8mm}",
+    ".cm-sheet-licenses{font-size:8pt;color:#555;margin-top:6mm}",
+    ".cm-sheet-licenses pre{white-space:pre-wrap;font-family:inherit}",
     "@page{margin:10mm}@media print{body{margin:0}}",
     "</style></head><body>",
     "<h1>" + escapeHtml(title) + "</h1>",
@@ -2636,6 +2672,12 @@ function buildSheetHtml(core, cards, title) {
     '<p class="cm-sheet-note">Planche générée depuis le même arbre que la fiche. ' +
       "Vérifier l'échelle réelle et les marges de l'imprimante avant tout tirage définitif : " +
       "ce fichier ne garantit ni le fond perdu ni la taille physique exacte.</p>",
+    licenses.length
+      ? '<details class="cm-sheet-licenses"><summary>Licences des polices embarquées</summary>' +
+        licenses.map((entry) =>
+          "<h2>" + escapeHtml(entry.file) + "</h2><pre>" +
+          escapeHtml(entry.text) + "</pre>").join("\n") + "</details>"
+      : "",
     "</body></html>",
   ].join("\n");
 }
@@ -4216,7 +4258,22 @@ function createPlugin(CoreInput, obsidianInput) {
         path = folder + "/planche-" + stamp + "-" + suffix + ".html";
         suffix++;
       }
-      const html = buildSheetHtml(core, cards, "Planche de cartes (" + cards.length + ")");
+      let assets = null;
+      try {
+        const folderAssets =
+          normalizeVaultPath(this.settings.assetsFolder) ||
+          DEFAULT_SETTINGS.assetsFolder;
+        assets = await loadAssetsBundle(
+          (path) => this.readVaultText(path), folderAssets);
+        if (!assets.fonts.length && this.assetsState &&
+            this.assetsState.fonts && this.assetsState.fonts.length) {
+          assets = this.assetsState;
+        }
+      } catch (error) {
+        assets = this.assetsState || null;
+      }
+      const html = buildSheetHtml(core, cards,
+        "Planche de cartes (" + cards.length + ")", assets);
       await this.app.vault.create(path, html);
       new Notice("Planche créée : " + path + " (" + cards.length + " cartes).");
       return path;
