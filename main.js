@@ -16,8 +16,9 @@ const Core = (() => {
  * Mesure du texte sans canvas : table de largeurs par caractère
  * (unités par cadratin, mesurées sur les polices de référence du
  * générateur d'impression, styles r, m, sb, b, db, i et dvb).
- * Le crénage entre paires de caractères est approché par un facteur
- * global de 0,998, calé sur la comparaison aux lignes de référence.
+ * Le crénage entre paires de caractères vient d'une table mesurée
+ * sur les mêmes polices, comme le générateur d'impression le fait
+ * en mesurant la chaîne entière.
  * Conséquence connue : une ligne limite peut basculer d'un mot
  * par rapport au générateur d'impression. Les lignes retenues sont
  * stockées dans tree.lines et tout débordement part en warning,
@@ -25,7 +26,12 @@ const Core = (() => {
  */
 
 var PX_MM = 300.0 / 25.4;
-function mm(v) { return Number(v) * PX_MM; }
+/* mm arrondi au pixel, comme le générateur d'impression : les
+   positions et les largeurs de colonne tombent sur les mêmes
+   pixels que l'oracle, ce qui décide les wraps limites. Les
+   boîtes mm dérivées des pixels s'écartent donc d'au plus
+   0,05 mm de la valeur nominale. */
+function mm(v) { return Math.round(Number(v) * PX_MM); }
 function pxToMm(v) { return Math.round((Number(v) / PX_MM) * 10000) / 10000; }
 function mmBox(x, y, w, h) {
   return [r4(x), r4(y), r4(w), r4(h)];
@@ -43,8 +49,8 @@ var W_TYPE = Math.round(88.0 * PX_MM), H_TYPE = Math.round(63.0 * PX_MM);
 var CREAM = "#f7ebcf", WHITE = "#ffffff", INK = "#2b2118", BODY = "#1f1812";
 var MUTED = "#6b5f4f", FLAVOR = "#4f3525", BROWN = "#5d4634", RED = "#7f0000";
 var GREEN_D = "#2e9e4f", RULE = "#d9d2bd";
-var GREEN_SEGMENT = "#437a2f";
-var POSTIT_PINK = "#f4b8c1", POSTIT_FOLD = "#e58aa0", JIRA_GREY = "#f4f5f7";
+var GREEN_SEGMENT = "#70ad47";
+var POSTIT_PINK = "#FB9A99", POSTIT_FOLD = "#ef8a8a", JIRA_GREY = "#f4f5f7";
 
 var CHANTIERS = ["Projets", "Offre", "Demande", "RH", "IT", "Finances"];
 var CHANTIER_COLORS = {
@@ -68,12 +74,28 @@ var TAILLES_MM = {
 /* ------------------------------------------------------------------ */
 /* Mesure du texte : largeurs par caractère, unités par cadratin.     */
 /* ------------------------------------------------------------------ */
-var WIDTH_CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~àâäéèêëîïôöùûüçÿæœÀÂÄÉÈÊËÎÏÔÖÙÛÜÇÆŒ«»’‘“”\u2013≥−·•€°§‰† ";
-var WIDTHS = {"r": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 561, 615, 480, 615, 564, 344, 615, 618, 258, 258, 534, 258, 935, 618, 605, 615, 615, 413, 479, 361, 618, 508, 786, 529, 510, 470, 639, 650, 632, 730, 556, 519, 728, 741, 339, 273, 619, 524, 907, 760, 781, 605, 781, 622, 549, 556, 731, 600, 930, 586, 566, 572, 269, 408, 646, 572, 831, 732, 225, 300, 300, 551, 572, 268, 322, 268, 372, 268, 268, 572, 572, 572, 434, 899, 329, 372, 329, 572, 444, 281, 380, 551, 380, 572, 561, 561, 561, 564, 564, 564, 564, 258, 258, 605, 605, 618, 618, 618, 480, 510, 864, 946, 639, 639, 639, 556, 556, 556, 556, 339, 339, 781, 781, 731, 731, 731, 632, 881, 928, 509, 509, 175, 175, 359, 359, 500, 600, 600, 268, 376, 572, 428, 513, 1177, 512, 260], "sb": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 588, 626, 501, 626, 581, 371, 626, 642, 287, 287, 588, 287, 964, 642, 614, 626, 626, 439, 490, 406, 642, 546, 830, 560, 547, 481, 671, 664, 635, 736, 558, 538, 726, 756, 370, 309, 647, 550, 929, 793, 790, 619, 790, 646, 550, 570, 747, 631, 953, 636, 602, 576, 280, 448, 646, 572, 875, 743, 251, 324, 324, 547, 572, 279, 322, 279, 398, 279, 279, 572, 572, 572, 461, 898, 330, 398, 330, 572, 423, 331, 389, 551, 389, 572, 588, 588, 588, 581, 581, 581, 581, 287, 287, 614, 614, 642, 642, 642, 501, 547, 897, 966, 671, 671, 671, 558, 558, 558, 558, 370, 370, 790, 790, 747, 747, 747, 635, 925, 956, 575, 575, 201, 201, 413, 413, 500, 600, 600, 279, 376, 572, 428, 496, 1242, 514, 260], "b": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 604, 633, 514, 633, 591, 387, 633, 657, 305, 305, 620, 305, 982, 657, 619, 633, 633, 454, 497, 434, 657, 569, 856, 578, 569, 488, 690, 672, 637, 740, 560, 549, 724, 765, 389, 331, 664, 565, 943, 813, 796, 628, 796, 660, 551, 579, 756, 650, 967, 667, 624, 579, 286, 472, 646, 572, 901, 750, 266, 339, 339, 545, 572, 285, 322, 285, 413, 285, 285, 572, 572, 572, 477, 897, 331, 413, 331, 572, 411, 362, 394, 551, 394, 572, 604, 604, 604, 591, 591, 591, 591, 305, 305, 619, 619, 657, 657, 657, 514, 569, 917, 978, 690, 690, 690, 560, 560, 560, 560, 389, 389, 796, 796, 756, 756, 756, 637, 952, 973, 615, 615, 217, 217, 445, 445, 500, 600, 600, 285, 376, 572, 428, 486, 1281, 516, 260], "db": [544, 544, 544, 544, 544, 544, 544, 544, 544, 544, 577, 600, 495, 600, 568, 376, 600, 624, 296, 296, 601, 296, 931, 624, 590, 600, 600, 434, 477, 420, 624, 555, 829, 568, 554, 468, 665, 633, 604, 693, 521, 512, 688, 721, 389, 321, 635, 539, 899, 775, 749, 593, 748, 628, 529, 550, 711, 632, 943, 653, 605, 559, 272, 467, 615, 544, 869, 728, 262, 328, 328, 508, 536, 270, 301, 270, 402, 270, 270, 535, 535, 535, 461, 843, 309, 402, 309, 516, 428, 371, 389, 498, 389, 536, 577, 577, 577, 568, 568, 568, 568, 296, 296, 590, 590, 624, 624, 624, 495, 554, 871, 920, 665, 665, 665, 521, 521, 521, 521, 389, 389, 749, 749, 711, 711, 711, 604, 892, 907, 609, 609, 219, 219, 443, 443, 471, 555, 555, 285, 362, 545, 400, 463, 1234, 484, 244], "i": [551, 551, 551, 551, 551, 551, 551, 551, 551, 551, 568, 579, 453, 579, 499, 318, 579, 579, 258, 258, 495, 258, 875, 579, 563, 579, 579, 398, 432, 332, 579, 467, 723, 483, 467, 445, 562, 600, 587, 667, 514, 477, 678, 680, 324, 273, 562, 478, 841, 707, 721, 567, 721, 573, 505, 501, 677, 552, 856, 527, 509, 531, 261, 392, 646, 551, 799, 673, 220, 290, 290, 551, 572, 256, 313, 256, 356, 256, 256, 572, 572, 572, 430, 848, 290, 356, 290, 572, 395, 278, 350, 551, 350, 572, 568, 568, 568, 499, 499, 499, 499, 258, 258, 563, 563, 579, 579, 579, 453, 467, 820, 866, 562, 562, 562, 514, 514, 514, 514, 324, 324, 721, 721, 677, 677, 677, 587, 824, 859, 477, 477, 174, 174, 358, 358, 480, 600, 600, 256, 376, 551, 428, 486, 1126, 470, 260], "m": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 574, 620, 490, 620, 572, 357, 620, 630, 272, 272, 559, 272, 949, 630, 609, 620, 620, 425, 484, 383, 630, 526, 807, 543, 527, 475, 654, 656, 633, 733, 557, 528, 727, 748, 354, 290, 632, 536, 918, 776, 785, 612, 785, 633, 550, 563, 738, 615, 941, 610, 583, 574, 274, 427, 646, 572, 852, 737, 237, 312, 312, 549, 572, 273, 322, 273, 384, 273, 273, 572, 572, 572, 447, 898, 330, 384, 330, 572, 434, 305, 384, 551, 384, 572, 574, 574, 574, 572, 572, 572, 572, 272, 272, 609, 609, 630, 630, 630, 490, 527, 880, 955, 654, 654, 654, 557, 557, 557, 557, 354, 354, 785, 785, 738, 738, 738, 633, 902, 941, 540, 540, 187, 187, 384, 384, 500, 600, 600, 273, 376, 572, 428, 505, 1208, 513, 260], "dvb": [696, 696, 696, 696, 696, 696, 696, 696, 696, 696, 675, 716, 593, 716, 678, 435, 716, 712, 343, 343, 665, 343, 1042, 712, 687, 716, 716, 493, 595, 478, 712, 652, 924, 645, 652, 582, 774, 762, 734, 830, 683, 683, 821, 837, 372, 372, 775, 637, 995, 837, 850, 733, 850, 770, 720, 682, 812, 774, 1103, 771, 724, 725, 456, 521, 838, 696, 1002, 872, 306, 457, 457, 523, 838, 380, 415, 380, 365, 400, 400, 838, 838, 838, 580, 1000, 457, 365, 457, 838, 500, 500, 712, 365, 712, 838, 675, 675, 675, 678, 678, 678, 678, 343, 343, 687, 687, 712, 712, 712, 593, 652, 1048, 1094, 774, 774, 774, 683, 683, 683, 683, 372, 372, 850, 850, 812, 812, 812, 734, 1085, 1167, 646, 646, 380, 380, 657, 657, 500, 838, 838, 380, 639, 696, 500, 500, 1440, 500, 348]};
+var WIDTH_CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~àâäéèêëîïôöùûüçÿæœÀÂÄÉÈÊËÎÏÔÖÙÛÜÇÆŒ«»’‘“”\u2013≥−·•€°§‰†\u2014º× ";
+var WIDTHS = {"r": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 561, 615, 480, 615, 564, 344, 615, 618, 258, 258, 534, 258, 935, 618, 605, 615, 615, 413, 479, 361, 618, 508, 786, 529, 510, 470, 639, 650, 632, 730, 556, 519, 728, 741, 339, 273, 619, 524, 907, 760, 781, 605, 781, 622, 549, 556, 731, 600, 930, 586, 566, 572, 269, 408, 646, 572, 831, 732, 225, 300, 300, 551, 572, 268, 322, 268, 372, 268, 268, 572, 572, 572, 434, 899, 329, 372, 329, 572, 444, 281, 380, 551, 380, 572, 561, 561, 561, 564, 564, 564, 564, 258, 258, 605, 605, 618, 618, 618, 480, 510, 864, 946, 639, 639, 639, 556, 556, 556, 556, 339, 339, 781, 781, 731, 731, 731, 632, 881, 928, 509, 509, 175, 175, 359, 359, 500, 600, 600, 268, 376, 572, 428, 513, 1177, 512, 1000, 376, 572, 260], "sb": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 588, 626, 501, 626, 581, 371, 626, 642, 287, 287, 588, 287, 964, 642, 614, 626, 626, 439, 490, 406, 642, 546, 830, 560, 547, 481, 671, 664, 635, 736, 558, 538, 726, 756, 370, 309, 647, 550, 929, 793, 790, 619, 790, 646, 550, 570, 747, 631, 953, 636, 602, 576, 280, 448, 646, 572, 875, 743, 251, 324, 324, 547, 572, 279, 322, 279, 398, 279, 279, 572, 572, 572, 461, 898, 330, 398, 330, 572, 423, 331, 389, 551, 389, 572, 588, 588, 588, 581, 581, 581, 581, 287, 287, 614, 614, 642, 642, 642, 501, 547, 897, 966, 671, 671, 671, 558, 558, 558, 558, 370, 370, 790, 790, 747, 747, 747, 635, 925, 956, 575, 575, 201, 201, 413, 413, 500, 600, 600, 279, 376, 572, 428, 496, 1242, 514, 1000, 383, 572, 260], "b": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 604, 633, 514, 633, 591, 387, 633, 657, 305, 305, 620, 305, 982, 657, 619, 633, 633, 454, 497, 434, 657, 569, 856, 578, 569, 488, 690, 672, 637, 740, 560, 549, 724, 765, 389, 331, 664, 565, 943, 813, 796, 628, 796, 660, 551, 579, 756, 650, 967, 667, 624, 579, 286, 472, 646, 572, 901, 750, 266, 339, 339, 545, 572, 285, 322, 285, 413, 285, 285, 572, 572, 572, 477, 897, 331, 413, 331, 572, 411, 362, 394, 551, 394, 572, 604, 604, 604, 591, 591, 591, 591, 305, 305, 619, 619, 657, 657, 657, 514, 569, 917, 978, 690, 690, 690, 560, 560, 560, 560, 389, 389, 796, 796, 756, 756, 756, 637, 952, 973, 615, 615, 217, 217, 445, 445, 500, 600, 600, 285, 376, 572, 428, 486, 1281, 516, 1000, 388, 572, 260], "db": [544, 544, 544, 544, 544, 544, 544, 544, 544, 544, 577, 600, 495, 600, 568, 376, 600, 624, 296, 296, 601, 296, 931, 624, 590, 600, 600, 434, 477, 420, 624, 555, 829, 568, 554, 468, 665, 633, 604, 693, 521, 512, 688, 721, 389, 321, 635, 539, 899, 775, 749, 593, 748, 628, 529, 550, 711, 632, 943, 653, 605, 559, 272, 467, 615, 544, 869, 728, 262, 328, 328, 508, 536, 270, 301, 270, 402, 270, 270, 535, 535, 535, 461, 843, 309, 402, 309, 516, 428, 371, 389, 498, 389, 536, 577, 577, 577, 568, 568, 568, 568, 296, 296, 590, 590, 624, 624, 624, 495, 554, 871, 920, 665, 665, 665, 521, 521, 521, 521, 389, 389, 749, 749, 711, 711, 711, 604, 892, 907, 609, 609, 219, 219, 443, 443, 471, 555, 555, 285, 362, 545, 400, 463, 1234, 484, 941, 366, 534, 244], "i": [551, 551, 551, 551, 551, 551, 551, 551, 551, 551, 568, 579, 453, 579, 499, 318, 579, 579, 258, 258, 495, 258, 875, 579, 563, 579, 579, 398, 432, 332, 579, 467, 723, 483, 467, 445, 562, 600, 587, 667, 514, 477, 678, 680, 324, 273, 562, 478, 841, 707, 721, 567, 721, 573, 505, 501, 677, 552, 856, 527, 509, 531, 261, 392, 646, 551, 799, 673, 220, 290, 290, 551, 572, 256, 313, 256, 356, 256, 256, 572, 572, 572, 430, 848, 290, 356, 290, 572, 395, 278, 350, 551, 350, 572, 568, 568, 568, 499, 499, 499, 499, 258, 258, 563, 563, 579, 579, 579, 453, 467, 820, 866, 562, 562, 562, 514, 514, 514, 514, 324, 324, 721, 721, 677, 677, 677, 587, 824, 859, 477, 477, 174, 174, 358, 358, 480, 600, 600, 256, 376, 551, 428, 486, 1126, 470, 960, 339, 572, 260], "m": [572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 574, 620, 490, 620, 572, 357, 620, 630, 272, 272, 559, 272, 949, 630, 609, 620, 620, 425, 484, 383, 630, 526, 807, 543, 527, 475, 654, 656, 633, 733, 557, 528, 727, 748, 354, 290, 632, 536, 918, 776, 785, 612, 785, 633, 550, 563, 738, 615, 941, 610, 583, 574, 274, 427, 646, 572, 852, 737, 237, 312, 312, 549, 572, 273, 322, 273, 384, 273, 273, 572, 572, 572, 447, 898, 330, 384, 330, 572, 434, 305, 384, 551, 384, 572, 574, 574, 574, 572, 572, 572, 572, 272, 272, 609, 609, 630, 630, 630, 490, 527, 880, 955, 654, 654, 654, 557, 557, 557, 557, 354, 354, 785, 785, 738, 738, 738, 633, 902, 941, 540, 540, 187, 187, 384, 384, 500, 600, 600, 273, 376, 572, 428, 505, 1208, 513, 1000, 380, 572, 260], "dvb": [696, 696, 696, 696, 696, 696, 696, 696, 696, 696, 675, 716, 593, 716, 678, 435, 716, 712, 343, 343, 665, 343, 1042, 712, 687, 716, 716, 493, 595, 478, 712, 652, 924, 645, 652, 582, 774, 762, 734, 830, 683, 683, 821, 837, 372, 372, 775, 637, 995, 837, 850, 733, 850, 770, 720, 682, 812, 774, 1103, 771, 724, 725, 456, 521, 838, 696, 1002, 872, 306, 457, 457, 523, 838, 380, 415, 380, 365, 400, 400, 838, 838, 838, 580, 1000, 457, 365, 457, 838, 500, 500, 712, 365, 712, 838, 675, 675, 675, 678, 678, 678, 678, 343, 343, 687, 687, 712, 712, 712, 593, 652, 1048, 1094, 774, 774, 774, 683, 683, 683, 683, 372, 372, 850, 850, 812, 812, 812, 734, 1085, 1167, 646, 646, 380, 380, 657, 657, 500, 838, 838, 380, 639, 696, 500, 500, 1440, 500, 1000, 564, 838, 348]};
 var WIDTH_INDEX = {};
 for (var wi = 0; wi < WIDTH_CHARS.length; wi++) {
   WIDTH_INDEX[WIDTH_CHARS[wi]] = wi;
 }
+/* Crenage par paires, unites par cadratin, groupe par valeur :
+   chaque chaine est une suite de paires de caracteres. Table du
+   style r pour les styles Noto, table dvb pour DejaVu. Mesure sur
+   les polices de reference, comme les largeurs ci-dessus. */
+var KERN_GROUPED = {"r": {"-160": "r,r.", "-130": "P,P.", "-80": "\"Æ'ÆL\"L'L’L”TaTâTäTæY«»Y‘Æ’Æ“Æ”Æ", "-70": "\"A\"À\"Â\"Ä'A'À'Â'Ä,T.TA\"A'ATA’A”TATcTdTeTgToTqTÀTÂTÄTàTçTèTéTêTëTôTöTœÀ\"À'ÀTÀ’À”Â\"Â'ÂTÂ’Â”Ä\"Ä'ÄTÄ’Ä”‘A‘À‘Â‘Ä’A’À’Â’Ä“A“À“Â“Ä”A”À”Â”Ä", "-60": "\"c\"d\"e\"o\"q\"à\"ç\"è\"é\"ê\"ë\"ô\"ö\"œ&T'c'd'e'o'q'à'ç'è'é'ê'ë'ô'ö'œ,V,W,Y.V.W.YAYF,F.T,T.TsT«Y,Y.YAYÀYÂYÄ»TÀYÂYÄY‘c‘d‘e‘o‘q‘à‘ç‘è‘é‘ê‘ë‘ô‘ö‘œ’c’d’e’o’q’à’ç’è’é’ê’ë’ô’ö’œ“c“d“e“o“q“à“ç“è“é“ê“ë“ô“ö“œ”c”d”e”o”q”à”ç”è”é”ê”ë”ô”ö”œ", "-50": ",C,G,O,Q,Ç,Ô,Ö,Œ.C.G.O.Q.Ç.Ô.Ö.ŒPAPÀPÂPÄTmTnTpTrTuTùTûTüV,V.W,W.YaYcYdYeYgYoYqYàYâYäYæYçYèYéYêYëYôYöYœ", "-40": "\"a\"â\"ä\"æ'a'â'ä'æ-TAVAWD,D.O,O.Q,Q.T-TzT\u2013T\u2014VAVÀVÂVÄWAWÀWÂWÄYsv,v.w,w.y,y.ÀVÀWÂVÂWÄVÄWÔ,Ô.Ö,Ö.ÿ,ÿ.\u2013T\u2014T‘a‘â‘ä‘æ’a’â’ä’æ“a“â“ä“æ”a”â”ä”æ", "-30": "\"g\"m\"n\"p\"r\"s\"u\"ù\"û\"ü&Y'g'm'n'p'r's'u'ù'û'üDTLYOTPÆQTT»V«W«Y&YmYnYpYrYuY»YùYûYü«T«Y»V»WÔTÖT‘g‘m‘n‘p‘r‘s‘u‘ù‘û‘ü’g’m’n’p’r’s’u’ù’û’ü“g“m“n“p“r“s“u“ù“û“ü”g”m”n”p”r”s”u”ù”û”ü", "-20": "&V&W,U,Ù,Û,Ü.U.Ù.Û.ÜACAGAOAQAÇAÔAÖAŒCCCGCOCQC«CÇCÔCÖCŒDADXDÀDÂDÄFAFÀFÂFÄKCKGKOKQK«KÇKÔKÖKŒLCLGLOLQLTLVLWLÇLÔLÖLŒOAOXOÀOÂOÄPXP«QAQXQÀQÂQÄT&TCTGTOTQTvTwTxTyTÇTÔTÖTÿTŒU,U.VaVcVdVeVoVqVàVâVäVæVçVèVéVêVëVôVöVœWaWcWdWeWoWqWàWâWäWæWçWèWéWêWëWôWöWœXCXGXOXQX«XÇXÔXÖXŒYCYGYOYQYzYÇYÔYÖYŒZ«bvbwbxbybÿevewexeyeÿf,f.ovowoxoyoÿpvpwpxpypÿrarcrdrerorqràrârärærçrèrérêrërôrörœxcxdxexoxqxàxçxèxéxêxëxôxöxœ»XÀCÀGÀOÀQÀÇÀÔÀÖÀŒÂCÂGÂOÂQÂÇÂÔÂÖÂŒÄCÄGÄOÄQÄÇÄÔÄÖÄŒÇCÇGÇOÇQÇ«ÇÇÇÔÇÖÇŒÔAÔXÔÀÔÂÔÄÖAÖXÖÀÖÂÖÄÙ,Ù.Û,Û.Ü,Ü.ævæwæxæyæÿèvèwèxèyèÿévéwéxéyéÿêvêwêxêyêÿëvëwëxëyëÿôvôwôxôyôÿövöwöxöyöÿœvœwœxœyœÿ", "-10": "B,B.DVDWDYDZLULÙLÛLÜOVOWOYOZP&PZQVQWQYQZR«UAUÀUÂUÄVCVGVOVQVgVmVnVpVrVsVuV»VÇVÔVÖVùVûVüVŒWCWGWOWQWgWmWnWpWrWsWuW»WÇWÔWÖWùWûWüWŒZCZGZOZQZÇZÔZÖZŒa\"a'a’a”b\"b'bzb’b”e\"e'eze’e”h\"h'h’h”m\"m'm’m”n\"n'n’n”o\"o'ozo’o”p\"p'pzp’p”rg«V«WÔVÔWÔYÔZÖVÖWÖYÖZÙAÙÀÙÂÙÄÛAÛÀÛÂÛÄÜAÜÀÜÂÜÄà\"à'à’à”â\"â'â’â”ä\"ä'ä’ä”æ\"æ'æzæ’æ”è\"è'èzè’è”é\"é'ézé’é”ê\"ê'êzê’ê”ë\"ë'ëzë’ë”ô\"ô'ôzô’ô”ö\"ö'özö’ö”œ\"œ'œzœ’œ”", "10": "\"Y'Y‘Y’Y“Y”Y", "20": "\"T\"V\"W'T'V'WF)F?F]F}T?TTV?W?Y?c\"c'c’c”t\"t't’t”v?w?y?ÿ?‘T‘V‘W’T’V’W“T“V“W”T”V”W", "40": "(j[jf)f]f}r\"r'r’r”v\"v'v’v”w\"w'w’w”y\"y'y’y”{jÿ\"ÿ'ÿ’ÿ”", "50": "AJÀJÂJÄJî)î]î}ï)ï]ï}", "60": "EJf\"f'f’f”ÆJÈJÉJÊJËJŒJ", "90": "(J[J{J", "95": "_J"}, "dvb": {"-240": "L”", "-230": "L’", "-184": "P,P.", "-166": "LTY,Y.", "-161": "F,", "-156": "LY", "-152": "T.", "-147": "-T-YF.T-Y-r,“Æ", "-143": "T,r.", "-138": "LV", "-133": "TcTeToTsTçTé", "-129": "TaV,V.‘Æ“A“À“Â“Ä", "-119": "TyTÿ", "-115": "FAFÀFÂFÄ‘A‘À‘Â‘Ä", "-110": "TrTuTw", "-104": "TèTêTë", "-96": "AYTæYAYÀYÂYÄÀYÂYÄY", "-95": "TùTûTü", "-94": "TôTö", "-92": "A’A”PAPÀPÂPÄYaYeYoYàYâYäYæYèYéYêYëYôYöYœy.À’À”Â’Â”Ä’Ä”ÿ.", "-87": "K-Y:Y;", "-82": "-XW,W.X-v,v.", "-80": "TàTâTä", "-78": "ATLWTATÀTÂTÄTœy,ÀTÂTÄTÿ,", "-73": "-VDYV-YuYùYûYü", "-68": "AVLyLÿVAVÀVÂVÄÀVÂVÄV", "-64": "FrKyKÿw,w.", "-60": "ff", "-59": "FaFàFâFäFæ", "-55": "BWBYF:F;FyFÿRYT:T;VaVeVoVàVâVäVæVèVéVêVëVôVöVœf,f.", "-50": "FuFùFûFüKŒ", "-45": "-WAWKCKOKÇKÔKÖRTRyRÿSSV:V;W-WAWÀWÂWÄYŒÀWÂWÄW‘J“J", "-41": "BVFeFoFèFéFêFëFôFöFœ", "-37": "fifl", "-36": "AvAyAÿLOLULÔLÖLÙLÛLÜLŒOXOYVuVùVûVüWaWeWoWàWâWäWæWèWéWêWëWôWöWœXCXOXÇXÔXÖXŒYCYOYÇYÔYÖÀvÀyÀÿÂvÂyÂÿÄvÄyÄÿÔXÔYÖXÖY", "-31": "AUAÙAÛAÜF-UAUÀUÂUÄW:W;ayaÿÀUÀÙÀÛÀÜÂUÂÙÂÛÂÜÄUÄÙÄÛÄÜÙAÙÀÙÂÙÄÛAÛÀÛÂÛÄÜAÜÀÜÂÜÄàyàÿâyâÿäyäÿ", "-27": "OAOVOÀOÂOÄPaPàPâPäPæXeXèXéXêXëkekokèkékêkëkôkökœÔAÔVÔÀÔÂÔÄÖAÖVÖÀÖÂÖÄ", "-22": "GYO,O.Ô,Ô.Ö,Ö.", "-18": "GTKUKeKoKuKÙKÛKÜKèKéKêKëKôKöKùKûKüKœP-PsVOViVÔVÖVŒWrZ-f-Æ-", "19": "A,A.A:A;CSD-F’O-PyPÿP”Q-R,R.r”À,À.À:À;Â,Â.Â:Â;Ä,Ä.Ä:Ä;ÇSÔ-Ö-‘V“Y", "23": "C-TTÇ-", "28": "P’", "37": "C’C”Ç’Ç”‘Y", "42": "f”r’", "69": "f’"}};
+var KERN = {};
+Object.keys(KERN_GROUPED).forEach(function (style) {
+  var table = {};
+  Object.keys(KERN_GROUPED[style]).forEach(function (val) {
+    var pairs = KERN_GROUPED[style][val];
+    for (var i = 0; i + 1 < pairs.length; i += 2) {
+      table[pairs[i] + pairs[i + 1]] = Number(val);
+    }
+  });
+  KERN[style] = table;
+});
 function textWidth(text, style, size) {
   var table = WIDTHS[style] || WIDTHS.r;
   var fallback = table[WIDTH_INDEX["n"]] || 560;
@@ -83,7 +105,11 @@ function textWidth(text, style, size) {
     var idx = WIDTH_INDEX[s[i]];
     sum += idx === undefined ? fallback : table[idx];
   }
-  return (sum / 1000) * size * 0.998;
+  var kern = KERN[style] || KERN.r;
+  for (var j = 0; j + 1 < s.length; j++) {
+    sum += kern[s[j] + s[j + 1]] || 0;
+  }
+  return (sum / 1000) * size;
 }
 
 /* ------------------------------------------------------------------ */
@@ -657,7 +683,7 @@ Tree.prototype.toDict = function () {
 };
 
 function darken(hex, f) {
-  f = f == null ? 0.4 : f;
+  f = f == null ? 0.55 : f;
   var c = [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); });
   return "#" + c.map(function (v) {
     return ("0" + Math.round(v * f).toString(16)).slice(-2);
@@ -674,40 +700,51 @@ function tint(hex, f) {
 function valueBox(tree, x, y, value, sizeMm, role) {
   sizeMm = sizeMm || 10; role = role || "valeur";
   var s = mm(sizeMm);
-  tree.rect([x, y, s, s], role + "_boite", WHITE, BROWN, 3, 8, true);
-  tree.text(x + s / 2, y + (s - 56) / 2 - 4, value, 56, role,
+  tree.rect([x, y, s, s], role + "_boite", WHITE, RED, 3, 8, true);
+  tree.text(x + s / 2, y + (s - 44) / 2 - 2, value, 44, role,
     "db", RED, "middle");
 }
 
 function shieldPostit(tree, cx, cy, sizeMm) {
   sizeMm = sizeMm || 8;
   var s = mm(sizeMm), x = cx - s / 2, y = cy - s / 2;
-  tree.rect([x, y, s, s], "badge_persistant", POSTIT_PINK, BROWN, 2, 8,
-    true, false);
+  var base = tree.rect([x, y, s, s], "badge_persistant", POSTIT_PINK,
+    BROWN, 2, 8, true, false);
+  base.shadow = { dx: 6, dy: 8, blur: 5, color: "rgba(60,45,20,0.27)" };
+  base.rotate = 6; base.rotate_cx = cx; base.rotate_cy = cy;
   var f = Math.floor(s / 4);
-  tree.polygon([[x + s - f, y + s], [x + s, y + s - f], [x + s, y + s]],
-    "badge_persistant_coin", POSTIT_FOLD, BROWN, 2);
-  var bx0 = x + 14, by0 = y + 10, bx1 = x + s - 14, by1 = y + s - 10;
+  var coin = tree.polygon([[x + s - f, y + s], [x + s, y + s - f],
+    [x + s, y + s]], "badge_persistant_coin", POSTIT_FOLD, null, 1);
+  coin.rotate = 6; coin.rotate_cx = cx; coin.rotate_cy = cy;
+  var pli = tree.line(x + s - f, y + s, x + s, y + s - f,
+    "badge_persistant_pli", BROWN, 2);
+  pli.rotate = 6; pli.rotate_cx = cx; pli.rotate_cy = cy;
+  var bx0 = x + 16, by0 = y + 12, bx1 = x + s - 16, by1 = y + s - 12;
   var bxc = (bx0 + bx1) / 2;
-  tree.polygon([[bx0, by0], [bx1, by0],
+  var bouclier = tree.polygon([[bx0, by0], [bx1, by0],
     [bx1, by0 + (by1 - by0) * 0.55], [bxc, by1],
     [bx0, by0 + (by1 - by0) * 0.55]],
     "badge_persistant_bouclier", WHITE, BROWN, 3, true);
+  bouclier.rotate = 6; bouclier.rotate_cx = cx; bouclier.rotate_cy = cy;
 }
 
 function stamp(tree, cx, cy, tag, sizeMm) {
   sizeMm = sizeMm || 9;
   var s = mm(sizeMm), r = s / 2 - 4;
   var color = CARAC_COLORS[tag] || INK;
-  tree.ellipse([cx - r + 3, cy - r + 2, 2 * r, 2 * r],
+  var ombre = tree.ellipse([cx - r + 3, cy - r + 2, 2 * r, 2 * r],
     "tampon_tag_ombre", "none", color, 3, true);
-  tree.ellipse([cx - r, cy - r, 2 * r, 2 * r], "tampon_tag", "none",
-    color, 5, true);
+  var cercle = tree.ellipse([cx - r, cy - r, 2 * r, 2 * r],
+    "tampon_tag", "none", color, 5, true);
+  cercle.dash = "64 10 42 8 78 12 36 7 55 9";
   var r2 = r - 14;
-  tree.ellipse([cx - r2, cy - r2, 2 * r2, 2 * r2],
+  var interieur = tree.ellipse([cx - r2, cy - r2, 2 * r2, 2 * r2],
     "tampon_tag_interieur", "none", color, 2);
-  tree.icon(cx - r2 * 0.75, cy - r2 * 0.75, r2 * 1.5, "tag_logo",
-    "logo:" + tag);
+  var logo = tree.icon(cx - r2 * 0.75, cy - r2 * 0.75, r2 * 1.5,
+    "tag_logo", "logo:" + tag);
+  [ombre, cercle, interieur, logo].forEach(function (node) {
+    node.rotate = -8; node.rotate_cx = cx; node.rotate_cy = cy;
+  });
 }
 
 function buildEvent(card) {
@@ -774,12 +811,12 @@ function buildEvent(card) {
   }
   if (card.tag) {
     t.text(mm(6.5), mm(3), card.points_action, 56, "valeur", "db", RED);
-    stamp(t, mm(16.5), mm(7.5), card.tag);
+    stamp(t, mm(16.5), mm(6.5), card.tag);
   } else {
     t.text(mm(8), mm(3.5), card.points_action, 64, "valeur", "db", RED);
   }
   if (card.persistant) {
-    shieldPostit(t, W_COMP - mm(7.3), mm(6.5), 8);
+    shieldPostit(t, W_COMP - mm(7), mm(6.5), 8);
   }
   var maxW = W_COMP - mm(3) - mm(8) - mm(3) - mm(22);
   var fit = fitText(card.nom, maxW, 2, 44, "db");
@@ -805,12 +842,12 @@ function buildEvent(card) {
 }
 
 function drawSwitch(tree, x, y, w, h, color, on, role) {
-  tree.rect([x, y, w, h], role, on ? WHITE : "#e8e2d4", BROWN, 2,
+  tree.rect([x, y, w, h], role, on ? color : "#d8d8d8", BROWN, 2,
     h / 2, true);
-  var knob = h - 8;
-  var kx = on ? x + 4 : x + w - knob - 4;
-  tree.ellipse([kx, y + 4, knob, knob], role + "_bouton", color, BROWN,
-    2, true);
+  var knobR = h / 2 - 3;
+  var kx = on ? x + h / 2 : x + w - h / 2;
+  tree.ellipse([kx - knobR, y + h / 2 - knobR, 2 * knobR, 2 * knobR],
+    role + "_bouton", WHITE, BROWN, 2, true);
 }
 
 function buildProject(card) {
@@ -818,7 +855,8 @@ function buildProject(card) {
   t.rect([0, 0, t.w_mm * PX_MM, t.h_mm * PX_MM], "fond", CREAM,
     null, 1, 0, false, false);
   var panel = [mm(3), mm(3), W_COMP - mm(6), H_COMP - mm(6)];
-  t.rect(panel, "panneau", WHITE, RULE, 2, 12, false, false);
+  var panneau = t.rect(panel, "panneau", WHITE, null, 1, 12, false, false);
+  panneau.shadow = { dx: 2, dy: 3, blur: 8, color: "rgba(0,0,0,0.24)" };
   var colX1 = mm(22);
   var cxCol = (mm(3) + colX1) / 2;
   t.line(colX1, panel[1] + 6, colX1, panel[1] + panel[3] - 6,
@@ -862,7 +900,8 @@ function buildProject(card) {
   var dlines = richLayout(richParas(card._texte || ""), "r", 32, 44, descW);
   var descH = Math.max(mm(13), mm(6) + dlines.length * 44 + mm(4));
   var desc = [x0, sub[1] + sub[3] + mm(4), x1 - x0, descH];
-  t.rect(desc, "description_boite", WHITE, RULE, 2, 10, true);
+  var descBoite = t.rect(desc, "description_boite", WHITE, null, 1, 10, true);
+  descBoite.shadow = { dx: 2, dy: 3, blur: 8, color: "rgba(0,0,0,0.24)" };
   t.text(desc[0] + mm(3), desc[1] + mm(2), "DESCRIPTION", 20,
     "description_libelle", "sb", MUTED);
   t.richLines("texte", card._texte || "", desc[0] + mm(3),
@@ -884,7 +923,8 @@ function buildDepartment(card) {
   t.rect([0, 0, t.w_mm * PX_MM, t.h_mm * PX_MM], "fond", CREAM,
     null, 1, 0, false, false);
   var rail = [mm(3), mm(3), mm(15), mm(47)];
-  t.rect(rail, "rail", WHITE, RULE, 2, 12, false, false);
+  var railNode = t.rect(rail, "rail", WHITE, null, 1, 12, false, false);
+  railNode.shadow = { dx: 2, dy: 3, blur: 8, color: "rgba(0,0,0,0.24)" };
   var railCx = rail[0] + rail[2] / 2;
   valueBox(t, railCx - mm(5), mm(6), card.points_action);
   t.line(railCx, mm(16), railCx, mm(35), "rail_ligne", INK, 2, false);
@@ -926,17 +966,22 @@ function buildDepartment(card) {
   }
   t.line(rail[0] + rail[2], mm(10.5), mm(20), mm(10.5),
     "connecteur_nom", INK, 3, false);
+  t.ellipse([rail[0] + rail[2] - 5, mm(10.5) - 5, 10, 10],
+    "connecteur_nom_point", INK, null, 1, false, false);
   var teamY = mm(42);
   t.line(rail[0] + rail[2], teamY, W_COMP - mm(1), teamY,
     "ligne_equipe", INK, 3, false);
-  t.polygon([[W_COMP - mm(1), teamY],
-    [W_COMP - mm(4), teamY - mm(2)], [W_COMP - mm(4), teamY + mm(2)]],
+  t.polygon([[W_COMP - mm(1), teamY - 6],
+    [W_COMP - mm(1), teamY + 6], [W_COMP - mm(1) + 12, teamY]],
     "fleche_equipe", INK, null, 1, false, false);
+  t.ellipse([rail[0] + rail[2] - 5, teamY - 5, 10, 10],
+    "ligne_equipe_point", INK, null, 1, false, false);
   [mm(26), mm(44)].forEach(function (sx0, i) {
     var slot = [sx0, teamY - mm(6), mm(12), mm(12)];
     t.rect(slot, "emplacement_" + (i + 1), tintC, deptC, 3, 8, true);
-    t.icon(sx0 + mm(2.5), teamY - mm(3.5), mm(7),
-      "emplacement_" + (i + 1) + "_icone", "employe", deptC);
+    var slotIcon = t.icon(sx0 + mm(2.5), teamY - mm(3.5), mm(7),
+      "emplacement_" + (i + 1) + "_icone", "employe");
+    slotIcon.opacity = 90 / 255;
   });
   if (card.maturation) {
     var zone = [mm(38), mm(19), mm(18), mm(13)];
@@ -945,6 +990,8 @@ function buildDepartment(card) {
     t.icon(mm(43), mm(21.5), mm(8), "maturation_sablier", "sablier");
   }
   t.line(railCx, mm(50), railCx, mm(56), "coude_action", INK, 3, false);
+  t.ellipse([railCx - 5, mm(50) - 5, 10, 10], "coude_action_point",
+    INK, null, 1, false, false);
   var act = [mm(3), mm(56), W_COMP - mm(7), mm(10)];
   t.rect(act, "action_boite", tintC, deptC, 4, 12, true, false);
   var lines = wrapText(card._texte || "", "sb", 32, act[2] - mm(8));
@@ -993,6 +1040,13 @@ function buildEmployee(card) {
   if (n === 1) {
     t.rect([0, 0, W_EMP, H_EMP / 2], "banniere_1",
       CHANTIER_COLORS[interests[0]], null, 1, 0, false, false);
+  } else if (n === 2) {
+    t.polygon([[0, 0], [660, 0], [380, H_EMP / 2], [0, H_EMP / 2]],
+      "banniere_1_" + interests[0], CHANTIER_COLORS[interests[0]],
+      null, 1, false, false);
+    t.polygon([[660, 0], [W_EMP, 0], [W_EMP, H_EMP / 2],
+      [380, H_EMP / 2]], "banniere_2_" + interests[1],
+      CHANTIER_COLORS[interests[1]], null, 1, false, false);
   } else {
     interests.forEach(function (name, i) {
       var xTop0 = Math.floor(i * W_EMP / n);
@@ -1005,15 +1059,20 @@ function buildEmployee(card) {
         null, 1, false, false);
     });
   }
+  for (var gi = 0; gi < 5; gi++) {
+    var bande = t.rect([0, H_EMP / 2 - 10 + gi * 2, W_EMP, 10],
+      "banniere_transition_" + (gi + 1), WHITE, null, 1, 0, false, false);
+    bande.opacity = (26 - gi * 5) / 255;
+  }
   t.line(0, H_EMP / 2, W_EMP, H_EMP / 2, "banniere_ligne", WHITE, 3, false);
   var fit = fitText(card.nom, W_EMP - 72, 1, 62, "db");
   t.lines.titre = fit.lines;
-  t.text(36, 36, fit.lines[0], fit.size, "titre_ligne_1", "db", INK);
+  t.text(36, 26, fit.lines[0], fit.size, "titre_ligne_1", "db", INK);
   var ovalW = 236, ovalH = 277;
   var oy = Math.floor((H_EMP - ovalH) / 2);
   var nOvales = parseInt(card.ovales || 1, 10);
   for (var i = 0; i < nOvales; i++) {
-    var x = 42 + i * (ovalW + 16);
+    var x = 36 + i * (ovalW + 16);
     var ring = CHANTIER_COLORS[interests[i % n]];
     t.ellipse([x - 6, oy - 6, ovalW + 12, ovalH + 12],
       "ovale_" + (i + 1) + "_anneau", ring, INK, 3, true);
@@ -1023,7 +1082,7 @@ function buildEmployee(card) {
   var dw = textWidth("$", "b", 56);
   var nCout = parseInt(card.cout || 0, 10);
   for (var d = 0; d < nCout; d++) {
-    t.text(42 + d * (dw + 14), 428, "$", 56, "cout_dollar_" + (d + 1),
+    t.text(36 + d * (dw + 14), 428, "$", 56, "cout_dollar_" + (d + 1),
       "b", GREEN_D);
   }
   var chips = (card.traits || []).slice();
@@ -1042,8 +1101,9 @@ function buildEmployee(card) {
     t.text(box[0] + box[2] / 2, box[1] + (box[3] - tf.size) / 2 - 2,
       tf.lines[0], tf.size, "trait_" + (j + 1), "b", INK, "middle");
   });
-  var tile = chips.length ? [506, 290, 152, 190] : [640, 290, 190, 190];
-  t.rect(tile, "passif_tuile", WHITE, RULE, 2, 16, true);
+  var tile = chips.length ? [506, 300, 152, 190] : [640, 300, 190, 190];
+  var tileNode = t.rect(tile, "passif_tuile", WHITE, null, 1, 16, true);
+  tileNode.shadow = { dx: 2, dy: 3, blur: 8, color: "rgba(0,0,0,0.24)" };
   if (card.passif) {
     t.icon(tile[0] + tile[2] / 2 - 75, tile[1] + 18, 150,
       "passif_icone", "passif:" + card.passif);
@@ -1055,7 +1115,7 @@ function buildEmployee(card) {
   var deb = String(card.deblocage == null ? "" : card.deblocage);
   if (deb) {
     var twDeb = textWidth(deb, "b", 26);
-    t.text(W_EMP - mm(3.2) - twDeb, H_EMP - mm(5.3), deb, 26, "age",
+    t.text(W_EMP - 34 - twDeb, H_EMP - 40, deb, 26, "age",
       "b", INK);
   }
   t.lines.texte = [];
@@ -1069,7 +1129,7 @@ function buildType(card) {
   t.rect([0, 0, t.w_mm * PX_MM, t.h_mm * PX_MM], "fond", "#f2efe8",
     null, 1, 0, false, false);
   t.rect([0, 0, W_TYPE, mm(11)], "entete", INK, null, 1, 0, false, false);
-  t.text(mm(4), mm(3), card.nom, 54, "titre_ligne_1", "db", WHITE);
+  t.text(mm(4), mm(1.5), card.nom, 54, "titre_ligne_1", "db", WHITE);
   t.lines.titre = [card.nom];
   var porte = card.porte || {};
   var pname = porte.caracteristique;
@@ -1079,13 +1139,13 @@ function buildType(card) {
   var pw = textWidth(ptxt, "dvb", 26);
   var px1 = W_TYPE - mm(4);
   var px0 = px1 - (pw + 62 + 16);
-  var py0 = mm(3);
+  var py0 = mm(2.5);
   t.rect([px0, py0, px1 - px0, mm(6.5)], "porte_boite", "#3a2f24",
     pcolor, 3, 10, true);
   if (pname) {
-    t.icon(px0 + 8, py0 + mm(1), mm(4.5), "porte_logo", "logo:" + pname);
+    t.icon(px0 + 8, py0 + 6, mm(4.5), "porte_logo", "logo:" + pname);
   }
-  t.text(px0 + 62, py0 + mm(1.9), ptxt, 26, "porte_seuil", "dvb", WHITE);
+  t.text(px0 + 62, py0 + mm(1.4), ptxt, 26, "porte_seuil", "dvb", WHITE);
   var ay = mm(12.5);
   var acc = t.wrapped("saveur", card._saveur || "", mm(4), ay,
     W_TYPE - mm(8), 22, 28, "saveur");
@@ -1108,8 +1168,9 @@ function buildType(card) {
     tileH = mm(9);
     segY0 = ty0 + 2 * tileH + gap + mm(2);
   }
-  t.rect([mm(4), by0, W_TYPE - mm(8), bannerH], "regle_boite", WHITE,
-    RULE, 2, 10, true);
+  var regleBoite = t.rect([mm(4), by0, W_TYPE - mm(8), bannerH],
+    "regle_boite", WHITE, null, 1, 10, true);
+  regleBoite.shadow = { dx: 2, dy: 3, blur: 8, color: "rgba(0,0,0,0.24)" };
   t.rect([mm(4), by0 + 6, 8, bannerH - 12], "regle_barre", pcolor,
     null, 1, 0, false, false);
   t.lines.texte = ruleLines;
@@ -1133,26 +1194,20 @@ function buildType(card) {
       var x0 = tx0 + col * (tileW + gap);
       var y0 = ty0 + row * (tileH + gap);
       var box = [x0, y0, tileW, tileH];
-      if (present) {
-        t.rect(box, "stat_" + name + "_tuile", WHITE, RULE, 2, 10, true);
-      } else {
-        /* Absente : contour pointillé, diagonale, aucune valeur.
-           Zéro garde une tuile pleine et un tiret. La distinction
-           tient à la forme et au contour, pas à la couleur seule. */
-        t.rect(box, "stat_" + name + "_tuile_absente", "#f7f3ea", MUTED,
-          2, 10, true, true, "10 7");
-        t.line(x0 + 12, y0 + tileH - 12, x0 + tileW - 12, y0 + 12,
-          "stat_" + name + "_absente_diagonale", MUTED, 2);
-      }
+      /* Tuile oracle : blanche avec ombre, valeur ou tiret. Une
+         stat absente se rend comme un zéro sur la face, comme le
+         générateur d'impression ; le manifeste garde la
+         distinction absente contre zéro. */
+      var tuile = t.rect(box, "stat_" + name + "_tuile", WHITE, null,
+        1, 10, true);
+      tuile.shadow = { dx: 2, dy: 3, blur: 8, color: "rgba(0,0,0,0.24)" };
       t.icon(x0 + 10, y0 + 8, tileH * 0.42, "stat_" + name + "_logo",
-        "logo:" + name, present && val ? null : "#8a8174");
-      if (present) {
-        var txt = val ? String(val) : String.fromCharCode(8211);
-        t.text(x0 + tileH * 0.42 + 20, y0 + 6, txt, 46,
-          "stat_" + name + "_valeur", "db", val ? INK : "#5f574c");
-      }
+        "logo:" + name, val ? null : "#b5b0a4");
+      var txt = val ? String(val) : String.fromCharCode(8211);
+      t.text(x0 + tileH * 0.42 + 20, y0 + 6, txt, 46,
+        "stat_" + name + "_valeur", "db", val ? INK : "#9a9a9a");
       t.text(x0 + 10, y0 + tileH - 40, name, 20,
-        "stat_" + name + "_nom", "sb", MUTED);
+        "stat_" + name + "_nom", "sb", val ? MUTED : "#b5b0a4");
       if (present && val) {
         var bw = (tileW - 20) * val / 4;
         t.rect([x0 + 10, y0 + tileH - 9, bw, 5],
@@ -1280,9 +1335,15 @@ function iconInner(icon, color) {
       '<path d="M14 92 Q14 56 50 56 Q86 56 86 92 Z" fill="' + c + '"/>';
   }
   if (icon === "sablier") {
-    return '<path d="M20 5 H80 M20 95 H80 M25 5 L75 95 M75 5 L25 95" ' +
-      'fill="none" stroke="#5d4634" stroke-width="7"/>' +
-      '<path d="M35 78 L65 78 L50 58 Z" fill="#b98a2f"/>';
+    return '<path d="M19 0 H81 M19 100 H81" fill="none" ' +
+      'stroke="#5d4634" stroke-width="4"/>' +
+      '<polygon points="19,0 81,0 50,50" fill="none" ' +
+      'stroke="#5d4634" stroke-width="4"/>' +
+      '<polygon points="19,100 81,100 50,50" fill="none" ' +
+      'stroke="#5d4634" stroke-width="4"/>' +
+      '<polygon points="34,37 66,37 50,47" fill="#b98a2f"/>' +
+      '<polygon points="31,97 69,97 50,70" fill="#b98a2f"/>' +
+      '<path d="M50 53 V64" stroke="#b98a2f" stroke-width="3"/>';
   }
   if (icon.indexOf("passif:") === 0) {
     var kind = icon.slice(7);
@@ -1320,9 +1381,36 @@ function iconInner(icon, color) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Assets injectés au runtime par le chargeur du plugin.              */
+/* setAssets({ icons: { cle: contenu interne SVG, viewBox 100 } })    */
+/* ou null pour revenir aux formes génériques de repli. Les clés      */
+/* sont les valeurs node.icon : logo:<caractéristique>, eclair,       */
+/* employe, sablier, passif:<genre>. Le contenu peut être déjà        */
+/* coloré ou utiliser currentColor, la couleur du noeud est posée     */
+/* sur le groupe. Aucun asset n'est codé en dur ici.                  */
+/* ------------------------------------------------------------------ */
+var ASSETS = null;
+function setAssets(assets) {
+  ASSETS = assets && assets.icons ? { icons: assets.icons } : null;
+}
+function assetsState() {
+  var keys = ASSETS ? Object.keys(ASSETS.icons).sort() : [];
+  return { icons: keys.length, keys: keys };
+}
+function iconColor(node) {
+  if (node.color) return node.color;
+  if (node.icon.indexOf("logo:") === 0) {
+    return CARAC_COLORS[node.icon.slice(5)] || "#333333";
+  }
+  if (node.icon.indexOf("passif:") === 0) return "#222222";
+  if (node.icon === "sablier") return BROWN;
+  return "#333333";
+}
+
+/* ------------------------------------------------------------------ */
 /* SVG depuis l'arbre, sans décision de mise en page.                 */
 /* ------------------------------------------------------------------ */
-var FONT_WEIGHT = { r: 400, m: 500, sb: 600, b: 700, db: 800, i: 400,
+var FONT_WEIGHT = { r: 400, m: 500, sb: 600, b: 700, db: 700, i: 400,
   dvb: 700 };
 function esc(s) {
   return String(s == null ? "" : s)
@@ -1331,60 +1419,132 @@ function esc(s) {
 }
 function f2(v) { return Number(v).toFixed(2); }
 
+/* Ligne de base : y_px est le haut de l'ascender, comme l'ancre
+   haute du générateur d'impression. En SVG, on pose la ligne de
+   base alphabétique à y plus l'ascender de la police, mesuré par
+   style : ceil(1,069 fois la taille) en Noto, ceil(0,928 fois la
+   taille) en DejaVu. Vérifié au raster, écart d'encre au plus 1 px
+   de 20 à 62 px, là où dominant-baseline hanging décalait de 5 à
+   14 px. */
+function textBaselineY(node) {
+  var ratio = node.style === "dvb" ? 0.928 : 1.069;
+  return node.y_px + Math.ceil(ratio * node.size_px);
+}
+
 function nodeSvg(node) {
   var b = node.box_px, x = b[0], y = b[1], w = b[2], h = b[3];
   var role = esc(node.role);
+  var out = "";
   switch (node.kind) {
     case "rect": {
       var dash = node.dash
         ? ' stroke-dasharray="' + esc(node.dash) + '"' : "";
-      return '<rect data-role="' + role + '" x="' + f2(x) + '" y="' +
-        f2(y) + '" width="' + f2(w) + '" height="' + f2(h) + '" rx="' +
-        (node.radius || 0) + '" fill="' + (node.fill || "none") +
-        '" stroke="' + (node.stroke || "none") + '" stroke-width="' +
-        (node.stroke_width || 1) + '"' + dash + "/>";
+      if (node.shadow) {
+        out += '<rect data-role="' + role + '_ombre" x="' +
+          f2(x + node.shadow.dx) + '" y="' + f2(y + node.shadow.dy) +
+          '" width="' + f2(w) + '" height="' + f2(h) + '" rx="' +
+          (node.radius || 0) + '" fill="' + node.shadow.color +
+          '" filter="url(#cm-flou-' + node.shadow.blur + ')"/>';
+      }
+      /* Boîte inclusive du générateur d'impression : le remplissage
+         couvre w plus 1 pixels et le contour est intérieur, là où
+         le trait SVG est centré. On rentre donc le trait de sa
+         moitié dans la boîte inclusive. */
+      var sw = node.stroke ? (node.stroke_width || 1) : 0;
+      out += '<rect data-role="' + role + '" x="' + f2(x + sw / 2) +
+        '" y="' + f2(y + sw / 2) + '" width="' + f2(w + 1 - sw) +
+        '" height="' + f2(h + 1 - sw) + '" rx="' +
+        Math.max(0, (node.radius || 0) - sw / 2) + '" fill="' +
+        (node.fill || "none") + '" stroke="' + (node.stroke || "none") +
+        '" stroke-width="' + (node.stroke_width || 1) + '"' + dash + "/>";
+      break;
     }
-    case "ellipse":
-      return '<ellipse data-role="' + role + '" cx="' + f2(x + w / 2) +
-        '" cy="' + f2(y + h / 2) + '" rx="' + f2(w / 2) + '" ry="' +
-        f2(h / 2) + '" fill="' + (node.fill || "none") + '" stroke="' +
+    case "ellipse": {
+      var edash = node.dash
+        ? ' stroke-dasharray="' + esc(node.dash) + '"' : "";
+      var esw = node.stroke ? (node.stroke_width || 1) : 0;
+      out = '<ellipse data-role="' + role + '" cx="' +
+        f2(x + (w + 1) / 2) + '" cy="' + f2(y + (h + 1) / 2) +
+        '" rx="' + f2((w + 1 - esw) / 2) + '" ry="' +
+        f2((h + 1 - esw) / 2) + '" fill="' + (node.fill || "none") +
+        '" stroke="' +
         (node.stroke || "none") + '" stroke-width="' +
-        (node.stroke_width || 1) + '"/>';
+        (node.stroke_width || 1) + '"' + edash + "/>";
+      break;
+    }
     case "line": {
       var p = node.points_px;
-      return '<line data-role="' + role + '" x1="' + f2(p[0][0]) +
-        '" y1="' + f2(p[0][1]) + '" x2="' + f2(p[1][0]) + '" y2="' +
-        f2(p[1][1]) + '" stroke="' + node.stroke + '" stroke-width="' +
-        node.stroke_width + '"/>';
+      var lw = node.stroke_width || 1;
+      if (p[0][0] === p[1][0] || p[0][1] === p[1][1]) {
+        /* Ligne axiale : le générateur couvre x à x plus largeur
+           moins 1, extrémités incluses. Un rectangle le reproduit,
+           un trait SVG centré décalerait d'un pixel. */
+        var lx = Math.min(p[0][0], p[1][0]);
+        var ly = Math.min(p[0][1], p[1][1]);
+        var lwid = Math.abs(p[1][0] - p[0][0]) + lw;
+        var lhei = Math.abs(p[1][1] - p[0][1]) + lw;
+        if (p[0][0] === p[1][0]) lhei = Math.abs(p[1][1] - p[0][1]) + 1;
+        else lwid = Math.abs(p[1][0] - p[0][0]) + 1;
+        out = '<rect data-role="' + role + '" x="' + f2(lx) + '" y="' +
+          f2(ly) + '" width="' + f2(lwid) + '" height="' + f2(lhei) +
+          '" fill="' + node.stroke + '"/>';
+      } else {
+        out = '<line data-role="' + role + '" x1="' + f2(p[0][0]) +
+          '" y1="' + f2(p[0][1]) + '" x2="' + f2(p[1][0]) + '" y2="' +
+          f2(p[1][1]) + '" stroke="' + node.stroke +
+          '" stroke-width="' + lw + '"/>';
+      }
+      break;
     }
     case "polygon": {
       var pts = node.points_px.map(function (q) {
         return f2(q[0]) + "," + f2(q[1]);
       }).join(" ");
-      return '<polygon data-role="' + role + '" points="' + pts +
+      out = '<polygon data-role="' + role + '" points="' + pts +
         '" fill="' + (node.fill || "none") + '" stroke="' +
         (node.stroke || "none") + '" stroke-width="' +
         (node.stroke_width || 1) + '"/>';
+      break;
     }
     case "text": {
-      var family = node.style === "dvb" ? "DejaVu Sans" : "Noto Sans";
+      var family = node.style === "dvb" ? "DejaVu Sans"
+        : node.style === "db" ? "Noto Sans Display" : "Noto Sans";
       var italic = node.style === "i" ? ' font-style="italic"' : "";
-      return '<text data-role="' + role + '" x="' + f2(node.x_px) +
-        '" y="' + f2(node.y_px) + '" font-family="' + family +
+      out = '<text data-role="' + role + '" x="' + f2(node.x_px) +
+        '" y="' + f2(textBaselineY(node)) + '" font-family="' + family +
         '" font-size="' + node.size_px + '" font-weight="' +
         (FONT_WEIGHT[node.style] || 400) + '"' + italic + ' fill="' +
-        node.color + '" text-anchor="' + node.anchor +
-        '" dominant-baseline="hanging">' + esc(node.text) + "</text>";
+        node.color + '" text-anchor="' + node.anchor + '">' +
+        esc(node.text) + "</text>";
+      break;
     }
     case "icon": {
-      var inner = iconInner(node.icon, node.color);
-      return '<g data-role="' + role + '" transform="translate(' +
+      var asset = ASSETS && ASSETS.icons[node.icon];
+      var inner = asset != null ? String(asset)
+        : iconInner(node.icon, node.color);
+      out = '<g data-role="' + role + '" color="' +
+        esc(iconColor(node)) + '" transform="translate(' +
         f2(x) + " " + f2(y) + ") scale(" + (w / 100).toFixed(6) + " " +
         (h / 100).toFixed(6) + ')">' + inner + "</g>";
+      break;
     }
     default:
       return "";
   }
+  if (node.opacity != null || node.rotate) {
+    var attrs = "";
+    if (node.opacity != null) {
+      attrs += ' opacity="' + Number(node.opacity).toFixed(4) + '"';
+    }
+    if (node.rotate) {
+      var rcx = node.rotate_cx != null ? node.rotate_cx : x + w / 2;
+      var rcy = node.rotate_cy != null ? node.rotate_cy : y + h / 2;
+      attrs += ' transform="rotate(' + node.rotate + " " + f2(rcx) +
+        " " + f2(rcy) + ')"';
+    }
+    out = "<g" + attrs + ">" + out + "</g>";
+  }
+  return out;
 }
 
 function treeSvg(tree, cssWidth) {
@@ -1395,10 +1555,16 @@ function treeSvg(tree, cssWidth) {
     ? ' style="width:' + cssWidth + 'px;height:auto;display:block"' : "";
   var label = tree.id == null ? "" : tree.id;
   var body = nodes.map(nodeSvg).join("\n");
+  var defs = "<defs>" +
+    [5, 8].map(function (blur) {
+      return '<filter id="cm-flou-' + blur + '" x="-30%" y="-30%" ' +
+        'width="160%" height="160%"><feGaussianBlur stdDeviation="' +
+        blur + '"/></filter>';
+    }).join("") + "</defs>";
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' +
     wPx + " " + hPx + '" width="' + wPx + '" height="' + hPx + '"' +
-    style + ' role="img" aria-label="' + esc(label) + '">' + body +
-    "</svg>";
+    style + ' role="img" aria-label="' + esc(label) + '">' + defs +
+    body + "</svg>";
 }
 
 /* ------------------------------------------------------------------ */
@@ -1480,7 +1646,9 @@ return {
   CARAC_NAMES: CARAC_NAMES,
   CARAC_COLORS: CARAC_COLORS,
   textWidth: textWidth,
-  iconInner: iconInner
+  iconInner: iconInner,
+  setAssets: setAssets,
+  assetsState: assetsState
 };
 })();
 
@@ -1531,6 +1699,7 @@ const VIEW_TYPE = "card-maker-view";
 
 const DEFAULT_SETTINGS = {
   cardsFolder: "Cartes",
+  assetsFolder: "Cartes/assets",
   writeEnabled: false,
 };
 
@@ -1598,6 +1767,297 @@ async function sha256Hex(text) {
   // Repli Node, utile pour les tests hors Obsidian.
   const nodeCrypto = require("crypto");
   return nodeCrypto.createHash("sha256").update(String(text), "utf8").digest("hex");
+}
+
+// ---------------------------------------------------------------------------
+// Chargeur d'assets generique. Les assets de design (polices, logos)
+// vivent dans le vault, jamais dans ce code : un manifeste assets.json
+// dans le dossier regle decrit les polices et les icones a charger.
+// Format du manifeste :
+//   { "fonts": [ { "family": "...", "weight": 400, "style": "normal",
+//                  "file": "fonts/exemple.woff2.b64" } ],
+//     "icons": { "cle:exemple": "icons/exemple.svg",
+//                "autre-cle": { "file": "icons/autre.svg",
+//                               "color": "#rrggbb" } } }
+// Les fichiers de police sont du woff2 encode en base64 texte, pour
+// passer par la lecture texte du vault. Avec "color", le jeton
+// currentColor du SVG est substitue au chargement ; sans "color", le
+// jeton est conserve et le moteur applique la couleur du noeud.
+// Tout echec (manifeste absent ou illisible, fichier manquant) laisse
+// le rendu de repli en place, rien ne casse.
+// ---------------------------------------------------------------------------
+
+function normalizeVaultPath(path) {
+  const parts = String(path || "")
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((part) => part.trim())
+    .filter((part) => part !== "" && part !== ".");
+  if (parts.some((part) => part === "..")) return null;
+  return parts.join("/");
+}
+
+// Joint un chemin relatif du manifeste au dossier des assets.
+// Refuse chemins absolus, schemas et segments "..".
+function joinVaultPath(folder, relative) {
+  const rel = String(relative || "").trim().replace(/\\/g, "/");
+  if (!rel || rel.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(rel)) {
+    return null;
+  }
+  const base = normalizeVaultPath(folder);
+  const tail = normalizeVaultPath(rel);
+  if (base === null || !tail) return null;
+  return base ? base + "/" + tail : tail;
+}
+
+function parseAssetsManifest(text) {
+  let data;
+  try {
+    data = JSON.parse(String(text || ""));
+  } catch (error) {
+    return null;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const fonts = [];
+  if (Array.isArray(data.fonts)) {
+    for (const entry of data.fonts) {
+      if (!entry || typeof entry !== "object") continue;
+      const family = String(entry.family || "").trim();
+      const file = String(entry.file || "").trim();
+      if (!family || !file || joinVaultPath("", file) === null) continue;
+      let weight = parseInt(entry.weight, 10);
+      if (!isFinite(weight)) weight = 400;
+      weight = Math.max(100, Math.min(900, weight));
+      const style = ["normal", "italic", "oblique"].includes(entry.style)
+        ? entry.style
+        : "normal";
+      fonts.push({ family, weight, style, file });
+    }
+  }
+  const icons = {};
+  if (data.icons && typeof data.icons === "object" && !Array.isArray(data.icons)) {
+    for (const key of Object.keys(data.icons)) {
+      const value = data.icons[key];
+      let file = "";
+      let color = null;
+      if (typeof value === "string") {
+        file = value.trim();
+      } else if (value && typeof value === "object") {
+        file = String(value.file || "").trim();
+        if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(value.color || ""))) {
+          color = String(value.color);
+        }
+      }
+      if (!key.trim() || !file || joinVaultPath("", file) === null) continue;
+      icons[key] = { file, color };
+    }
+  }
+  return { fonts, icons };
+}
+
+// Contenu interne d'un SVG (sans la balise svg externe), nettoye des
+// scripts et gestionnaires d'evenement. Retourne null si illisible.
+function extractSvgInner(svgText, color) {
+  const text = String(svgText || "")
+    .replace(/<\?xml[\s\S]*?\?>/g, "")
+    .replace(/<!--[\s\S]*?-->/g, "");
+  const match = text.match(/<svg\b[^>]*>([\s\S]*?)<\/svg\s*>/i);
+  if (!match) return null;
+  let inner = match[1].trim();
+  if (!inner) return null;
+  inner = inner
+    .replace(/<script[\s\S]*?<\/script\s*>/gi, "")
+    .replace(/\son\w+\s*=\s*"[^"]*"/gi, "")
+    .replace(/\son\w+\s*=\s*'[^']*'/gi, "")
+    .replace(/javascript:/gi, "");
+  if (color) inner = inner.split("currentColor").join(color);
+  return inner || null;
+}
+
+function base64ToArrayBuffer(base64) {
+  const clean = String(base64 || "").replace(/\s+/g, "");
+  if (!clean || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) return null;
+  try {
+    if (typeof atob === "function") {
+      const binary = atob(clean);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes.buffer;
+    }
+    if (typeof Buffer !== "undefined") {
+      const buf = Buffer.from(clean, "base64");
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    }
+  } catch (error) {
+    return null;
+  }
+  return null;
+}
+
+// Lit le manifeste et tous les fichiers references, via readText
+// (chemin normalise -> texte ou null). Ne leve jamais : l'etat
+// retourne dit ok, partial, absent ou error, avec les erreurs par
+// fichier. Les polices reviennent en base64 texte, a appliquer par
+// applyAssetFonts ; les icones en contenu SVG interne, pret pour le
+// moteur.
+async function loadAssetsBundle(readText, folder) {
+  const base = normalizeVaultPath(folder) || "";
+  const state = {
+    status: "absent",
+    folder: base,
+    fonts: [],
+    icons: {},
+    fontCount: 0,
+    iconCount: 0,
+    errors: [],
+  };
+  let manifestText = null;
+  try {
+    manifestText = await readText(joinVaultPath(base, "assets.json"));
+  } catch (error) {
+    manifestText = null;
+  }
+  if (manifestText === null || manifestText === undefined) {
+    state.errors.push("manifeste introuvable");
+    return state;
+  }
+  const manifest = parseAssetsManifest(manifestText);
+  if (!manifest) {
+    state.status = "error";
+    state.errors.push("manifeste illisible");
+    return state;
+  }
+  for (const font of manifest.fonts) {
+    let text = null;
+    try {
+      text = await readText(joinVaultPath(base, font.file));
+    } catch (error) {
+      text = null;
+    }
+    if (text === null || text === undefined || !base64ToArrayBuffer(text)) {
+      state.errors.push("police manquante ou illisible : " + font.file);
+      continue;
+    }
+    state.fonts.push(Object.assign({}, font, { base64: String(text).trim() }));
+  }
+  for (const key of Object.keys(manifest.icons)) {
+    const entry = manifest.icons[key];
+    let text = null;
+    try {
+      text = await readText(joinVaultPath(base, entry.file));
+    } catch (error) {
+      text = null;
+    }
+    const inner =
+      text === null || text === undefined
+        ? null
+        : extractSvgInner(text, entry.color);
+    if (!inner) {
+      state.errors.push("icône manquante ou illisible : " + entry.file);
+      continue;
+    }
+    state.icons[key] = inner;
+  }
+  state.fontCount = state.fonts.length;
+  state.iconCount = Object.keys(state.icons).length;
+  const wanted = manifest.fonts.length + Object.keys(manifest.icons).length;
+  if (wanted === 0) {
+    state.status = "error";
+    state.errors.push("manifeste vide");
+  } else if (state.errors.length === 0) {
+    state.status = "ok";
+  } else if (state.fontCount + state.iconCount > 0) {
+    state.status = "partial";
+  } else {
+    state.status = "error";
+  }
+  return state;
+}
+
+function escapeCssString(value) {
+  return String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+// Applique les polices du bundle au document : FontFace d'abord,
+// repli @font-face en data URI dans un element style si FontFace
+// echoue ou tarde trop. env est injectable pour les tests :
+// { document, FontFace, timeoutMs }. Retourne { loaded, faces,
+// styleEl, errors }, faces et styleEl a retirer au rechargement.
+async function applyAssetFonts(fonts, env) {
+  const doc =
+    (env && env.document) ||
+    (typeof document !== "undefined" ? document : null);
+  const FontFaceCtor =
+    (env && env.FontFace) ||
+    (typeof FontFace !== "undefined" ? FontFace : null);
+  const timeoutMs = (env && env.timeoutMs) || 2500;
+  const result = { loaded: 0, faces: [], styleEl: null, errors: [] };
+  if (!doc || !fonts || fonts.length === 0) return result;
+  const fallbackRules = [];
+  await Promise.all(
+    fonts.map(async (font) => {
+      const buffer = base64ToArrayBuffer(font.base64);
+      let ok = false;
+      if (buffer && FontFaceCtor && doc.fonts && doc.fonts.add) {
+        try {
+          const face = new FontFaceCtor(font.family, buffer, {
+            weight: String(font.weight),
+            style: font.style,
+          });
+          await Promise.race([
+            face.load(),
+            new Promise((resolve, reject) =>
+              setTimeout(() => reject(new Error("delai depasse")), timeoutMs)
+            ),
+          ]);
+          doc.fonts.add(face);
+          result.faces.push(face);
+          ok = true;
+        } catch (error) {
+          ok = false;
+        }
+      }
+      if (!ok && font.base64) {
+        fallbackRules.push(
+          '@font-face { font-family: "' + escapeCssString(font.family) +
+            '"; font-weight: ' + font.weight + "; font-style: " + font.style +
+            '; src: url(data:font/woff2;base64,' +
+            String(font.base64).replace(/\s+/g, "") + ') format("woff2"); }'
+        );
+        ok = true;
+      }
+      if (ok) result.loaded++;
+      else result.errors.push("police non chargee : " + font.family);
+    })
+  );
+  if (fallbackRules.length && doc.createElement && doc.head) {
+    const styleEl = doc.createElement("style");
+    styleEl.id = "cm-assets-fonts";
+    styleEl.textContent = fallbackRules.join("\n");
+    doc.head.appendChild(styleEl);
+    result.styleEl = styleEl;
+  }
+  return result;
+}
+
+function assetsStateLabel(state) {
+  if (!state || state.status === "inconnu") {
+    return "Assets pas encore chargés.";
+  }
+  const folder = state.folder || DEFAULT_SETTINGS.assetsFolder;
+  if (state.status === "ok" || state.status === "partial") {
+    let label =
+      "Assets chargés depuis " + folder + " : " + state.fontCount +
+      " polices, " + state.iconCount + " icônes.";
+    if (state.status === "partial" && state.errors.length) {
+      label += " Manquants : " + state.errors.join(" ; ") + ".";
+    }
+    return label;
+  }
+  return (
+    "Assets en repli, rendu générique conservé. Manifeste absent ou " +
+    "illisible dans " + folder + "."
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2279,6 +2739,9 @@ function createPlugin(CoreInput, obsidianInput) {
       }
       this.appliquerGeometrie();
       this.plugin.majChrome();
+      // Assets en parallele : la grille part tout de suite en repli,
+      // le chargeur re-rend quand polices et logos sont prets.
+      this.plugin.chargerAssets("vue");
       await this.reload();
       this.appliquerGeometrie();
       this.plugin.majChrome();
@@ -3086,6 +3549,35 @@ function createPlugin(CoreInput, obsidianInput) {
         );
 
       new Setting(containerEl)
+        .setName("Dossier des assets")
+        .setDesc(
+          "Dossier du vault qui contient assets.json, les polices et les " +
+            "logos de design. Sans manifeste, le rendu générique de repli " +
+            "est conservé."
+        )
+        .addText((text) =>
+          text
+            .setPlaceholder(DEFAULT_SETTINGS.assetsFolder)
+            .setValue(this.plugin.settings.assetsFolder)
+            .onChange(async (value) => {
+              this.plugin.settings.assetsFolder =
+                normalizeVaultPath(value) || DEFAULT_SETTINGS.assetsFolder;
+              await this.plugin.saveSettings();
+              this.plugin.planifierChargementAssets("reglages");
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("État des assets")
+        .setDesc(assetsStateLabel(this.plugin.assetsState))
+        .addButton((button) =>
+          button.setButtonText("Recharger").onClick(async () => {
+            await this.plugin.chargerAssets("reglages");
+            this.display();
+          })
+        );
+
+      new Setting(containerEl)
         .setName("Écriture activée")
         .setDesc(
           "Désactivée par défaut. Quand elle est activée, approbations et modifications " +
@@ -3117,6 +3609,13 @@ function createPlugin(CoreInput, obsidianInput) {
       super(app, manifest);
       this.settings = Object.assign({}, DEFAULT_SETTINGS);
       this.drafts = {}; // brouillons conserves en cas de conflit, par chemin
+      this.assetsState = { status: "inconnu", fontCount: 0, iconCount: 0,
+        folder: DEFAULT_SETTINGS.assetsFolder, errors: [] };
+      this.assetsNoticeShown = false; // une seule Notice par session
+      this.assetsLoadSeq = 0;
+      this.assetsTimer = null;
+      this.assetFontFaces = [];
+      this.assetFontStyleEl = null;
     }
 
     async onload() {
@@ -3147,13 +3646,30 @@ function createPlugin(CoreInput, obsidianInput) {
           await this.exportSheet(cards);
         },
       });
+      this.addCommand({
+        id: "recharger-assets",
+        name: "Recharger les assets de design",
+        callback: async () => {
+          await this.chargerAssets("commande");
+          new Notice(assetsStateLabel(this.assetsState));
+        },
+      });
       this.addSettingTab(new CardMakerSettingTab(this.app, this));
       const refresh = () => this.refreshViews();
-      this.registerEvent(this.app.vault.on("create", refresh));
-      this.registerEvent(this.app.vault.on("delete", refresh));
-      this.registerEvent(this.app.vault.on("rename", refresh));
+      const surFichierVault = (file) => {
+        refresh();
+        if (file && this.isAssetsPath(file.path)) {
+          this.planifierChargementAssets("vault");
+        }
+      };
+      this.registerEvent(this.app.vault.on("create", surFichierVault));
+      this.registerEvent(this.app.vault.on("delete", surFichierVault));
+      this.registerEvent(this.app.vault.on("rename", surFichierVault));
       this.registerEvent(
         this.app.vault.on("modify", (file) => {
+          if (file && this.isAssetsPath(file.path)) {
+            this.planifierChargementAssets("vault");
+          }
           // Ne pas ecraser un formulaire en cours de saisie.
           const view = this.activeView();
           if (view && (view.editing || view.pendingWrite || view.conflict)) return;
@@ -3176,6 +3692,11 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     onunload() {
+      if (this.assetsTimer) clearTimeout(this.assetsTimer);
+      this.retirerPolicesAssets();
+      if (typeof core.setAssets === "function") {
+        try { core.setAssets(null); } catch (error) { /* repli. */ }
+      }
       this.retirerChrome();
     }
 
@@ -3186,6 +3707,9 @@ function createPlugin(CoreInput, obsidianInput) {
       // prochaine sauvegarde.
       this.settings = {
         cardsFolder: saved.cardsFolder || DEFAULT_SETTINGS.cardsFolder,
+        assetsFolder:
+          normalizeVaultPath(saved.assetsFolder) ||
+          DEFAULT_SETTINGS.assetsFolder,
         writeEnabled: saved.writeEnabled === true,
       };
     }
@@ -3228,6 +3752,147 @@ function createPlugin(CoreInput, obsidianInput) {
           view.reload(true);
         }
       }
+    }
+
+    // Re-rendu seul, sans relire les notes : apres un chargement
+    // d'assets, polices et logos s'appliquent sans redemarrage.
+    renderViews() {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        const view = leaf.view;
+        if (view && !view.editing && !view.pendingWrite && !view.conflict) {
+          view.render();
+        }
+      }
+    }
+
+    isAssetsPath(path) {
+      const folder =
+        normalizeVaultPath(this.settings.assetsFolder) ||
+        DEFAULT_SETTINGS.assetsFolder;
+      const clean = normalizeVaultPath(path);
+      return Boolean(clean) &&
+        (clean === folder || clean.startsWith(folder + "/"));
+    }
+
+    // Lecture texte d'un chemin du vault, feature-detectee : adapter
+    // d'abord (fichiers non markdown compris), sinon fichier abstrait
+    // plus vault.read. Null si absent ou illisible, jamais d'exception.
+    async readVaultText(path) {
+      if (!path) return null;
+      const vault = this.app && this.app.vault;
+      if (!vault) return null;
+      if (vault.adapter && typeof vault.adapter.read === "function") {
+        try {
+          return await vault.adapter.read(path);
+        } catch (error) {
+          return null;
+        }
+      }
+      if (typeof vault.getAbstractFileByPath === "function" &&
+          typeof vault.read === "function") {
+        try {
+          const file = vault.getAbstractFileByPath(path);
+          if (!file) return null;
+          return await vault.read(file);
+        } catch (error) {
+          return null;
+        }
+      }
+      return null;
+    }
+
+    planifierChargementAssets(raison) {
+      if (this.assetsTimer) clearTimeout(this.assetsTimer);
+      this.assetsTimer = setTimeout(() => {
+        this.assetsTimer = null;
+        this.chargerAssets(raison);
+      }, 600);
+    }
+
+    retirerPolicesAssets() {
+      const doc = this.documentPrincipal();
+      if (doc && doc.fonts && typeof doc.fonts.delete === "function") {
+        for (const face of this.assetFontFaces) {
+          try { doc.fonts.delete(face); } catch (error) { /* deja retiree. */ }
+        }
+      }
+      this.assetFontFaces = [];
+      if (this.assetFontStyleEl) {
+        try { this.assetFontStyleEl.remove(); } catch (error) { /* parti. */ }
+        this.assetFontStyleEl = null;
+      }
+    }
+
+    // Charge le bundle d'assets du dossier regle : polices au document,
+    // icones au moteur si Core.setAssets existe (feature-detection,
+    // aucun crash sinon). Repli propre et Notice unique par session
+    // si le manifeste est absent ou illisible a l'ouverture de la vue.
+    async chargerAssets(raison) {
+      const seq = ++this.assetsLoadSeq;
+      const folder =
+        normalizeVaultPath(this.settings.assetsFolder) ||
+        DEFAULT_SETTINGS.assetsFolder;
+      let bundle;
+      try {
+        bundle = await loadAssetsBundle(
+          (path) => this.readVaultText(path), folder);
+      } catch (error) {
+        bundle = { status: "error", folder, fonts: [], icons: {},
+          fontCount: 0, iconCount: 0,
+          errors: ["lecture impossible : " + (error && error.message)] };
+      }
+      if (seq !== this.assetsLoadSeq) return this.assetsState;
+      this.retirerPolicesAssets();
+      let fontsLoaded = 0;
+      if (bundle.fonts.length) {
+        const doc = this.documentPrincipal();
+        const win = doc && doc.defaultView;
+        const applied = await applyAssetFonts(bundle.fonts, {
+          document: doc,
+          FontFace: win && win.FontFace,
+        });
+        if (seq !== this.assetsLoadSeq) {
+          // Chargement supplante pendant l'application des polices :
+          // retirer ce qui vient d'etre ajoute, l'autre chargement
+          // fait foi.
+          this.assetFontFaces = applied.faces;
+          this.assetFontStyleEl = applied.styleEl;
+          this.retirerPolicesAssets();
+          return this.assetsState;
+        }
+        fontsLoaded = applied.loaded;
+        this.assetFontFaces = applied.faces;
+        this.assetFontStyleEl = applied.styleEl;
+        bundle.errors.push.apply(bundle.errors, applied.errors);
+        if (fontsLoaded < bundle.fonts.length &&
+            bundle.status === "ok") {
+          bundle.status = "partial";
+        }
+      }
+      bundle.fontCount = fontsLoaded;
+      let moteurOk = typeof core.setAssets === "function";
+      if (moteurOk) {
+        try {
+          core.setAssets(bundle.iconCount ? { icons: bundle.icons } : null);
+        } catch (error) {
+          moteurOk = false;
+          bundle.errors.push("moteur : " + (error && error.message));
+        }
+      }
+      if (!moteurOk && bundle.iconCount) {
+        // Icones lues mais moteur sans setAssets : polices quand meme
+        // appliquees, logos generiques conserves, etat signale.
+        if (bundle.status === "ok") bundle.status = "partial";
+        bundle.errors.push("moteur sans chargeur d'icones");
+      }
+      this.assetsState = bundle;
+      if (raison === "vue" && !this.assetsNoticeShown &&
+          (bundle.status === "absent" || bundle.status === "error")) {
+        this.assetsNoticeShown = true;
+        new Notice(assetsStateLabel(bundle));
+      }
+      this.renderViews();
+      return bundle;
     }
 
     // ---------------------------------------------------------------

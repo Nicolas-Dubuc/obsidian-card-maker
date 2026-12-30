@@ -97,6 +97,13 @@ the table above.
 
 - **Dossier des cartes** (cards folder): folder that contains the card
   notes, subfolders included. Default: `Cartes`.
+- **Dossier des assets** (design assets folder): optional folder in
+  your vault with an `assets.json` manifest that points to your own
+  subset fonts (base64 text files) and SVG icons. When present, the
+  card face uses those fonts and icons. When absent or unreadable,
+  the built-in generic rendering is used and nothing breaks.
+  Default: `Cartes/assets`. Your design assets stay in your vault,
+  the plugin ships no fonts or icons of its own.
 - **Écriture activée** (writing enabled): off by default. While it is off,
   you can browse, draft edits and preview diffs, but nothing is written.
 - **Quitter et panneau Git** (quit and Git panel): two commands,
