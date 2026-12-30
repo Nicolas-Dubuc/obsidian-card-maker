@@ -1,9 +1,9 @@
 {
   "id": "obsidian-card-maker",
   "name": "Card Maker",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "minAppVersion": "1.5.0",
-  "description": "Browse, review, approve and edit card notes written in Markdown, with a grid view, filters and an HTML sheet export.",
+  "description": "Browse, review, approve and edit card notes written in Markdown, with tab navigation, a review queue, filters and an HTML sheet export.",
   "author": "Nicolas-Dubuc",
   "isDesktopOnly": false
 }

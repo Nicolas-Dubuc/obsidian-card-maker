@@ -14,15 +14,30 @@ Module._load = function (request, parent, isMain) {
 };
 const plugin = require("../main.js");
 const Core = plugin.Core;
+const internals = plugin.internals;
 let checks = 0;
 function ok(cond, label) { checks++; if (!cond) throw new Error(label); }
 const dir = path.join(__dirname, "fixtures");
 const files = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
-ok(files.length === 5, "five synthetic fixtures");
-const formes = new Set();
+ok(files.length >= 12, "at least twelve synthetic fixtures");
+const cards = files.map((f) =>
+  internals.parseCardContent("Cartes/" + f, fs.readFileSync(path.join(dir, f), "utf8")));
+
+// Couverture des fixtures : 5 formes, 3 statuts, 2 sets, ages 1 a
+// 4 et absent, questions avec et sans.
+ok(new Set(cards.map((c) => c.forme)).size === 5, "five formes");
+ok(new Set(cards.map((c) => c.statut)).size === 3, "three statuts");
+ok(new Set(cards.map((c) => c.set)).size === 2, "two sets");
+for (const age of ["1", "2", "3", "4"]) {
+  ok(cards.some((c) => String(c.age) === age), "age " + age + " present");
+}
+ok(cards.some((c) => c.age === "" || c.age == null), "age absent present");
+ok(cards.some((c) => c.questionsOuvertes.length > 0), "questions present");
+ok(cards.some((c) => c.questionsOuvertes.length === 0), "sans question present");
+
+// Face pure, validation, aucun warning, par fixture.
 for (const f of files) {
   const card = Core.parseNote(fs.readFileSync(path.join(dir, f), "utf8"));
-  formes.add(card.forme);
   const man = Core.buildManifest(card);
   const tree = Core.buildTree(card);
   const svg = Core.treeSvg(tree);
@@ -31,20 +46,17 @@ for (const f of files) {
   ok(Core.validateManifest(card, man, tree).length === 0, f + " validation");
   ok(tree.warnings.length === 0, f + " warnings");
 }
-ok(formes.size === 5, "five formes");
-// Mutations must be rejected.
-const card = Core.parseNote(fs.readFileSync(path.join(dir, files[0]), "utf8"));
-const man = Core.buildManifest(card);
+const card0 = Core.parseNote(fs.readFileSync(path.join(dir, files[0]), "utf8"));
+const man0 = Core.buildManifest(card0);
 function mutated(label, fn) {
-  const tree = Core.buildTree(card);
+  const tree = Core.buildTree(card0);
   fn(tree);
-  ok(Core.validateManifest(card, man, tree).length > 0, label);
+  ok(Core.validateManifest(card0, man0, tree).length > 0, label);
 }
 mutated("question counter on face", (t) => t.nodes.push({ kind: "text", role: "compteur_questions", text: "1 question", box_mm: [1,1,10,4], box_px: [0,0,10,10] }));
 mutated("obligatoire word on face", (t) => t.nodes.push({ kind: "text", role: "libelle", text: "Obligatoire", box_mm: [1,1,10,4], box_px: [0,0,10,10] }));
-// Forms first is the only editing method: no mode setting, no touch
-// zones, writing still off by default.
-const internals = plugin.internals;
+
+// Reglages et garde-fous de source.
 ok(internals.DEFAULT_SETTINGS.writeEnabled === false, "writing off by default");
 ok(!("mode" in internals.DEFAULT_SETTINGS), "no editing mode setting");
 const mainSource = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
@@ -52,70 +64,183 @@ const stylesSource = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "
 const readmeSource = fs.readFileSync(path.join(__dirname, "..", "README.md"), "utf8");
 for (const [label, source] of [["main", mainSource], ["styles", stylesSource], ["readme", readmeSource]]) {
   ok(!new RegExp("X0" + "[16]").test(source), label + " no retired method names");
+  ok(!source.includes("\u2014"), label + " no em dash");
 }
 ok(!mainSource.includes("cm-zone"), "no touch zones in code");
 ok(!stylesSource.includes(".cm-zone"), "no touch zones in styles");
 ok(!stylesSource.includes("text-overflow: ellipsis"), "titles never truncated");
 ok(!stylesSource.includes("gradient"), "no gradients in chrome");
+ok(!mainSource.toLowerCase().includes("bordeaux"), "no bordeaux left");
+ok(!stylesSource.toLowerCase().includes("turquoise"), "no turquoise left");
+for (const hex of ["#232629", "#c2510a", "#f07d1a", "#ff9e45", "#ffb877",
+    "#563e2f", "#1e4d2e", "#2e7d4f", "#5fbf7f", "#8fd6a4", "#2d483e"]) {
+  ok(stylesSource.toLowerCase().includes(hex), "palette " + hex);
+}
 ok(stylesSource.includes("--marge-coin: 18px"), "dock corner margin 18px");
-ok(stylesSource.includes(".cm-pilule-git-x"), "git and close pill styles");
+ok(stylesSource.includes(".cm-dock-onglets"), "tab dock styles");
+ok(stylesSource.includes("bottom: 92px"), "utility row at 92px");
+ok(stylesSource.includes("min-height: 52px"), "tab buttons 52px");
+ok(stylesSource.includes("253px"), "uniform face slot 253px");
+ok(stylesSource.includes("padding: 8px 14px 172px"), "list bottom padding 172");
 ok(mainSource.includes("hideNavigation"), "native navigation hiding attempted");
 ok(mainSource.includes("restoreNavigation"), "native navigation restored");
 ok(mainSource.includes('stroke="currentColor"'), "svg icons in currentColor");
+ok(mainSource.includes("IntersectionObserver"), "lazy face rendering");
 
-// Filter counts: displayed count equals resulting count, every family,
-// with another filter and a search already active.
-const cards = files.map((f) =>
-  internals.parseCardContent("Cartes/" + f, fs.readFileSync(path.join(dir, f), "utf8")));
-ok(cards.length === 5, "five parsed cards");
-for (const key of ["set", "statut", "forme", "chantier", "age"]) {
-  const base = Object.assign(internals.emptyFilters(), { statut: "approuvee", search: "syn" });
-  const counts = internals.filterOptionCounts(cards, base, key);
-  for (const value of internals.filterOptions(cards, key)) {
-    const trial = Object.assign({}, base, { [key]: value });
-    ok(counts[value] === internals.applyFilters(cards, trial).length,
-      "count equals result for " + key + " " + value);
+// Chantiers derives des quatre champs, ordre fixe.
+const parId = {};
+for (const c of cards) parId[c.id] = c;
+ok(internals.chantiersDerives(parId["SYN-P01"]).join(",") === "Demande,IT",
+  "chantier from projet_chemin and choix");
+ok(internals.chantiersDerives(parId["SYN-D01"]).join(",") === "Demande",
+  "chantier from departement_type");
+ok(internals.chantiersDerives(parId["SYN-F01"]).join(",") === "Offre,IT",
+  "chantier from interets");
+ok(internals.chantiersDerives(parId["SYN-E04"]).join(",") === "Offre,Demande",
+  "chantier order fixed");
+
+// File de revision : a_reviser d'abord, puis questions, sans doublon.
+const file = internals.fileRevision(cards);
+const idsFile = file.map((c) => c.id);
+ok(new Set(idsFile).size === idsFile.length, "revision queue no duplicates");
+const dernierAReviser = Math.max(...file.map((c, i) => c.statut === "a_reviser" ? i : -1));
+ok(file.slice(0, dernierAReviser + 1).every((c) => c.statut === "a_reviser"),
+  "revision queue a_reviser first");
+ok(file.every((c) => c.statut === "a_reviser" || c.questionsOuvertes.length > 0),
+  "revision queue content");
+
+// Filtres : chaque famille bout en bout, compte affiche egale
+// compte resultant par bascule, multi-choix et recherche inclus.
+const familles = internals.FAMILLES_FILTRES.map((f) => f.key);
+ok(familles.join(",") ===
+  "statut,set,forme,age,chantier,caracteristique,questions,obligatoire,persistant",
+  "nine filter families");
+for (const key of familles) {
+  const bases = [
+    internals.emptyFilters(),
+    Object.assign(internals.emptyFilters(), { statut: ["a_reviser"], search: "syn" }),
+    Object.assign(internals.emptyFilters(), { forme: ["evenement", "projet"], age: ["2"] }),
+  ];
+  for (const base of bases) {
+    const counts = internals.filterOptionCounts(cards, base, key);
+    for (const value of internals.filterOptions(cards, key)) {
+      const trial = JSON.parse(JSON.stringify(base));
+      trial[key] = trial[key].includes(value)
+        ? trial[key].filter((v) => v !== value)
+        : trial[key].concat([value]);
+      ok(counts[value] === internals.applyFilters(cards, trial).length,
+        "count equals result for " + key + " " + value);
+    }
   }
 }
-const qBase = Object.assign(internals.emptyFilters(), { age: "1" });
-const qCounts = internals.questionOptionCounts(cards, qBase);
-for (const value of ["avec", "sans"]) {
-  const trial = Object.assign({}, qBase, { questions: value });
-  ok(qCounts[value] === internals.applyFilters(cards, trial).length,
-    "count equals result for questions " + value);
+// OU dans la famille, ET entre familles.
+const ou = internals.applyFilters(cards,
+  Object.assign(internals.emptyFilters(), { statut: ["approuvee", "confirmee"] }));
+ok(ou.length === cards.filter((c) => c.statut !== "a_reviser").length, "OR inside family");
+const et = internals.applyFilters(cards,
+  Object.assign(internals.emptyFilters(), { statut: ["a_reviser"], forme: ["type"] }));
+ok(et.length === 1 && et[0].id === "SYN-T02", "AND between families");
+// Recherche sans accents ni casse, sur nom, texte, saveur, tag, questions.
+for (const [requete, idAttendu] of [
+  ["reunion des parapluies", "SYN-E01"],
+  ["PARAPLUIES FERMES", "SYN-E01"],
+  ["tresorier compte les miettes", "SYN-E02"],
+  ["criminel", "SYN-E03"],
+  ["simultanee", "SYN-E03"],
+]) {
+  const trouvees = internals.applyFilters(cards,
+    Object.assign(internals.emptyFilters(), { search: requete }));
+  ok(trouvees.some((c) => c.id === idAttendu), "search " + requete);
 }
 
-// Surgical writing on a synthetic copy: no change is identity, one
-// changed field touches only its line.
-const original = fs.readFileSync(path.join(dir, files[0]), "utf8");
-const parsed = internals.parseCardContent("Cartes/" + files[0], original);
+// Tris.
+ok(internals.trierCartes(cards, "id")[0].id === "SYN-D01", "sort id");
+const parAge = internals.trierCartes(cards, "age");
+ok(String(parAge[parAge.length - 1].age || "") === "", "sort age absent last");
+const parStatut = internals.trierCartes(cards, "statut");
+ok(parStatut[0].statut === "a_reviser", "sort statut a_reviser first");
+
+// Agregations et sets, denominateurs.
+const agregats = internals.agregations(cards);
+for (const key of ["statut", "forme", "age", "chantier", "caracteristique", "questions"]) {
+  ok(agregats[key].every((l) => l.denominateur === cards.length),
+    "denominator " + key);
+}
+ok(agregats.statut.reduce((s, l) => s + l.compte, 0) === cards.length,
+  "statut aggregation sums to total");
+const sets = internals.setsResume(cards);
+ok(sets.length === 2 && sets.reduce((s, x) => s + x.total, 0) === cards.length,
+  "sets resume totals");
+
+// Ecriture chirurgicale : round trip identique, nom seul, aucun
+// champ titre cree, statut parmi les trois valeurs reelles.
+const original = fs.readFileSync(path.join(dir, "evenement-synthetique.md"), "utf8");
+const parsed = internals.parseCardContent("Cartes/evenement-synthetique.md", original);
 ok(internals.buildUpdatedContent(parsed, {}) === original, "no change round trip");
-const updated = internals.buildUpdatedContent(parsed, { statut: "a_reviser" });
-const changedLines = internals.diffLines(original, updated)
+const renomme = internals.buildUpdatedContent(parsed, { nom: "La réunion des parapluies rouges" });
+const lignesChangees = internals.diffLines(original, renomme)
   .filter((row) => row.type === "add" || row.type === "del");
-ok(changedLines.length === 2, "one field, one line changed");
-ok(changedLines.every((row) => row.text.startsWith("statut:")), "only statut line");
-ok(!internals.diffLines(original, updated).some((row) => row.text.includes("…")),
+ok(lignesChangees.length === 2, "nom change, one line");
+ok(lignesChangees.every((row) => row.text.startsWith("nom:")), "only nom line");
+ok(!/^titre:/m.test(renomme), "no titre field created");
+const viaTitre = internals.buildUpdatedContent(parsed, { titre: "Autre nom" });
+ok(!/^titre:/m.test(viaTitre) && /^nom: Autre nom/m.test(viaTitre),
+  "titre edit redirected to nom");
+let statutRejete = false;
+try {
+  internals.buildUpdatedContent(parsed, { statut: "à réviser" });
+} catch (e) { statutRejete = true; }
+ok(statutRejete, "accented statut rejected");
+for (const statut of ["approuvee", "a_reviser", "confirmee"]) {
+  const contenu = internals.buildUpdatedContent(parsed, { statut });
+  ok(new RegExp("^statut: " + statut + "$", "m").test(contenu), "statut " + statut);
+}
+ok(!internals.diffLines(original, renomme).some((row) => row.text.includes("\u2026")),
   "diff never uses an ellipsis sign");
+
+// Champs selon la forme, ecriture chirurgicale imbriquee.
+const typeOriginal = fs.readFileSync(path.join(dir, "type-synthetique-2.md"), "utf8");
+const typeParsed = internals.parseCardContent("Cartes/type-synthetique-2.md", typeOriginal);
+const typeModifie = internals.buildUpdatedContent(typeParsed, {
+  stats_depart: { Social: 5 },
+  porte: { caracteristique: "Social", minimum: 2 },
+  piste: [
+    { moment: "Avant", eclairs: 3 },
+    { moment: "Été", eclairs: 1 },
+    { moment: "Après", eclairs: 2 },
+  ],
+});
+ok(/^  Social: 5$/m.test(typeModifie), "stats_depart nested write");
+ok(/^  Environnemental: 3$/m.test(typeModifie), "stats_depart other keys kept");
+ok(/^  caracteristique: Social$/m.test(typeModifie), "porte nested write");
+ok(/- moment: Avant\n    eclairs: 3/.test(typeModifie), "piste block write");
+ok(internals.buildUpdatedContent(typeParsed, {}) === typeOriginal,
+  "type round trip identity");
+
+// Reponse a une question : attribution ajoutee, fermeture explicite.
+const repondu = internals.buildUpdatedContent(parsed, {
+  reponse: {
+    question: parsed.questionsOuvertes[0].texte,
+    texte: "Oui, ils comptent.",
+    attribution: "fixture",
+    fermer: true,
+  },
+});
+ok(repondu.includes("(attribution : fixture)"), "answer attribution written");
+ok(/- Statut : fermée/.test(repondu), "question closed explicitly");
+const relu = internals.parseCardContent("Cartes/evenement-synthetique.md", repondu);
+ok(relu.questionsOuvertes.length === parsed.questionsOuvertes.length - 1,
+  "closed question no longer open");
+
 // Chargeur d'assets generique, faux vault et manifeste fixture
-// synthetiques, aucune vraie donnee. Les fonctions pures vivent dans
-// work/ui/ui.js en developpement ; dans le paquet publie sans work/,
-// cette section est sautee proprement.
+// synthetiques, aucune vraie donnee. Les fonctions pures vivent
+// dans src/ui.js, publie avec le plugin.
 (async () => {
   let ui = null;
-  const origLoadAssets = Module._load;
-  Module._load = function (request, parent, isMain) {
-    if (request === "./core.js" && parent && /ui\.js$/.test(parent.filename)) {
-      return Core;
-    }
-    return origLoadAssets.apply(this, arguments);
-  };
   try {
-    ui = require("../../work/ui/ui.js");
+    ui = require("../src/ui.js");
   } catch (error) {
     ui = null;
-  } finally {
-    Module._load = origLoadAssets;
   }
   if (ui && typeof ui.loadAssetsBundle === "function") {
     ok(ui.DEFAULT_SETTINGS.assetsFolder === "Cartes/assets", "assets folder default");

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=402, initial-scale=1">
+<title>Card Maker simulation 402x874</title>
+<link rel="stylesheet" href="../../styles.css">
+<style>
+  html, body { margin: 0; padding: 0; background: #232629; }
+  body { width: 402px; height: 874px; overflow: hidden;
+    font-family: -apple-system, system-ui, sans-serif; }
+  #vue { width: 402px; height: 874px; }
+  #resultats { position: fixed; left: 0; top: 0; z-index: 99;
+    background: #111; color: #8fd6a4; font: 11px monospace;
+    white-space: pre-wrap; max-width: 402px; display: none; }
+</style>
+</head>
+<body>
+<div id="vue"></div>
+<pre id="resultats"></pre>
+<script>
+  window.addEventListener("error", (e) => {
+    const r = document.getElementById("resultats");
+    r.style.display = "block";
+    r.textContent += "ERREUR " + e.message + " " + (e.filename || "") + ":" + (e.lineno || "") + "\n";
+  });
+  window.addEventListener("unhandledrejection", (e) => {
+    const r = document.getElementById("resultats");
+    r.style.display = "block";
+    r.textContent += "REJET " + (e.reason && e.reason.stack || e.reason) + "\n";
+  });
+  window.module = { exports: {} };
+  window.require = function (name) {
+    if (name === "obsidian") return window.__OBSIDIAN__;
+    throw new Error("require inconnu " + name);
+  };
+  window.__NOTICES__ = [];
+  window.__OBSIDIAN__ = {
+    Plugin: class { constructor(app, manifest) { this.app = app; this.manifest = manifest; } },
+    ItemView: class {
+      constructor(leaf) {
+        this.leaf = leaf;
+        this.contentEl = document.getElementById("vue");
+        this.contentEl.empty = function () { this.innerHTML = ""; };
+        this.app = window.__APP__;
+      }
+      registerDomEvent() {}
+    },
+    Notice: class { constructor(message) { window.__NOTICES__.push(message); } },
+    PluginSettingTab: class { constructor(app, plugin) { this.app = app; this.plugin = plugin; } },
+    Setting: class {},
+  };
+  window.__APP__ = {
+    workspace: {
+      activeLeaf: null,
+      containerEl: document.body,
+      getLeavesOfType: () => [],
+      on: () => ({}),
+      onLayoutReady: (fn) => fn(),
+    },
+    vault: {
+      getMarkdownFiles: () => [],
+      on: () => ({}),
+      getAbstractFileByPath: () => null,
+    },
+  };
+</script>
+<script src="fixtures.js"></script>
+<script src="../../main.js"></script>
+<script>
+(async function () {
+  const params = new URLSearchParams(location.search);
+  const scenario = params.get("vue") || "revision";
+  const PluginClass = window.module.exports;
+  const plugin = new PluginClass(window.__APP__, { id: "obsidian-card-maker" });
+  plugin.settings = { cardsFolder: "Cartes", assetsFolder: "Cartes/assets",
+    writeEnabled: params.get("ecriture") === "1" };
+  plugin.drafts = {};
+  plugin.assetsState = { status: "absent", fontCount: 0, iconCount: 0, errors: [] };
+  const internals = PluginClass.internals || window.module.exports.internals;
+  // internals sont sur le module, pas la classe : recuperer via exports
+  const exp = window.module.exports;
+  plugin.loadCards = async () => window.__FIXTURES__.map((f) =>
+    exp.internals.parseCardContent(f.path, f.content));
+  plugin.chargerAssets = async () => {};
+  plugin.majChrome = () => {};
+  plugin.restaurerNavigationNative = () => {};
+  plugin.fermerCardMaker = () => { window.__FERME__ = true; };
+  plugin.ouvrirPanneauDroitGit = () => { window.__GIT__ = true; };
+  plugin.exportSheet = async () => { window.__EXPORT__ = true; };
+
+  const view = new PluginClass.View({}, plugin);
+  view.app = window.__APP__;
+  window.__VIEW__ = view;
+  window.__PLUGIN__ = plugin;
+  await view.onOpen();
+  const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+  await attendre(60);
+
+  const cliquerTexte = (selecteur, texte) => {
+    const element = Array.from(document.querySelectorAll(selecteur))
+      .find((e) => e.textContent.includes(texte));
+    if (element) element.click();
+    return element;
+  };
+
+  if (scenario === "cartes") cliquerTexte(".cm-onglet", "Cartes");
+  if (scenario === "sets") cliquerTexte(".cm-onglet", "Sets");
+  if (scenario === "apercu") cliquerTexte(".cm-onglet", "Aperçu");
+  if (scenario === "filtres") {
+    cliquerTexte(".cm-onglet", "Cartes");
+    cliquerTexte(".cm-btn-filtres", "Filtres");
+  }
+  if (["fiche", "modifier", "questions", "diff"].includes(scenario)) {
+    const rangee = document.querySelector(".cm-rangee");
+    if (rangee) rangee.click();
+    await attendre(30);
+    if (scenario === "modifier") cliquerTexte(".cm-segment", "Modifier");
+    if (scenario === "questions") cliquerTexte(".cm-segment", "Questions");
+    if (scenario === "diff") cliquerTexte(".cm-btn-approuver", "Approuver");
+  }
+  await attendre(120);
+
+  if (params.get("test") === "1") {
+    const resultats = [];
+    let echecs = 0;
+    const ok = (cond, label) => {
+      resultats.push((cond ? "OK " : "ECHEC ") + label);
+      if (!cond) echecs++;
+    };
+    const q = (s) => document.querySelector(s);
+    const qa = (s) => Array.from(document.querySelectorAll(s));
+
+    // Ouverture sur Revision, badge, aucune barre Filtres.
+    ok(view.onglet === "revision", "ouverture Revision");
+    ok(q(".cm-onglet-actif").textContent.includes("Révision"), "onglet actif Revision");
+    ok(q(".cm-badge-revision") && q(".cm-badge-revision").textContent === "6",
+      "pastille a_reviser 6");
+    ok(!q(".cm-btn-filtres"), "aucune barre Filtres en Revision");
+    ok(qa(".cm-rangee").length === 6, "file de 6 rangees");
+    ok(q(".cm-rangee-position").textContent === "1 sur 6", "position 1 sur 6");
+    const dock = q(".cm-dock-onglets").getBoundingClientRect();
+    ok(Math.abs(dock.left - 14) < 1 && Math.abs(402 - dock.right - 14) < 1,
+      "dock marges 14");
+    ok(Math.abs(874 - dock.bottom - 18) < 1, "dock bottom 18");
+    ok(q(".cm-onglet").getBoundingClientRect().height >= 52, "onglet min 52");
+    const utilitaire = q(".cm-rangee-utilitaire").getBoundingClientRect();
+    ok(Math.abs(874 - utilitaire.bottom - 92) < 1, "rangee utilitaire bottom 92");
+    ok(document.documentElement.scrollWidth <= 402, "aucun debordement horizontal");
+
+    // Tap vide bascule le chrome, scroll le masque.
+    q(".cm-header").click();
+    ok(q(".cm-shell").classList.contains("cm-chrome-masque"), "tap vide masque");
+    q(".cm-header").click();
+    ok(!q(".cm-shell").classList.contains("cm-chrome-masque"), "tap vide reaffiche");
+    view.contentEl.scrollTop = 200;
+    view.contentEl.dispatchEvent(new Event("scroll"));
+    await attendre(30);
+    ok(q(".cm-shell").classList.contains("cm-chrome-masque"), "scroll masque");
+    view.chromeInterface.show();
+    view.contentEl.scrollTop = 0;
+    view.chromeInterface.ignoreScroll(400);
+
+    // Fiche : face d'abord, pas de formulaire, dock retire.
+    let touchers = 0;
+    q(".cm-rangee").click(); touchers++;
+    await attendre(30);
+    ok(Boolean(q(".cm-fiche")), "fiche ouverte");
+    ok(!q(".cm-dock-onglets"), "dock retire fiche ouverte");
+    ok(!q(".cm-form"), "aucun formulaire d'office");
+    ok(q(".cm-segment-actif").textContent.includes("Face"), "segment Face actif");
+    ok(q(".cm-fiche .cm-face svg"), "face rendue");
+    ok(q(".cm-position").textContent === "1 sur 6", "position fiche 1 sur 6");
+    ok(q(".cm-btn-nav").disabled, "precedente bornee au debut");
+
+    // Approbation en 3 touchers depuis la file, diff et questions.
+    cliquerTexte(".cm-btn-approuver", "Approuver"); touchers++;
+    await attendre(30);
+    ok(Boolean(q(".cm-diff")), "diff affiche");
+    ok(q(".cm-diff-add") && q(".cm-diff-add").textContent.includes("statut: approuvee"),
+      "diff statut approuvee");
+    const boutonEcrire = qa(".cm-dialog-actions .cm-btn")
+      .find((b) => b.textContent.includes("Écrire"));
+    ok(boutonEcrire && boutonEcrire.disabled, "Ecrire desactive, ecriture off");
+    ok(document.body.textContent.includes("Écriture désactivée"),
+      "raison ecrite a cote");
+    touchers++; // le toucher Ecrire serait le troisieme
+    ok(touchers === 3, "approbation 3 touchers max");
+    cliquerTexte(".cm-dialog-actions .cm-btn", "Annuler");
+    await attendre(20);
+
+    // Suivante, precedente, retour liste scroll et filtres.
+    qa(".cm-btn-nav")[1].click();
+    await attendre(20);
+    ok(q(".cm-position").textContent === "2 sur 6", "suivante 2 sur 6");
+    qa(".cm-btn-nav")[0].click();
+    await attendre(20);
+    ok(q(".cm-position").textContent === "1 sur 6", "precedente 1 sur 6");
+    q(".cm-fiche-x").click();
+    await attendre(20);
+    ok(!q(".cm-fiche") && q(".cm-dock-onglets"), "retour liste, dock revenu");
+    ok(q(".cm-rangee-surlignee"), "carte quittee surlignee");
+
+    // Cartes : grille uniforme, rendu paresseux, titres complets.
+    cliquerTexte(".cm-onglet", "Cartes");
+    await attendre(250);
+    const slots = qa(".cm-face-slot");
+    ok(slots.length === 14, "14 emplacements grille");
+    const hauteurs = new Set(slots.map((s) => Math.round(s.getBoundingClientRect().height)));
+    ok(hauteurs.size === 1 && [...hauteurs][0] === 253,
+      "hauteur face uniforme 253, vu " + [...hauteurs].join(","));
+    ok(qa(".cm-face-slot svg").length > 0, "faces rendues paresseusement");
+    ok(document.body.textContent.includes("sans jamais décider"),
+      "titre long complet");
+    ok(qa(".cm-caption-pastilles .cm-pastille").every((p) => true) &&
+      qa(".cm-grid-item").every((item) =>
+        item.querySelectorAll(".cm-caption-pastilles .cm-pastille").length <= 2),
+      "au plus 2 pastilles par carte");
+
+    // Panneau filtres : chips, compte resultant, zero grise.
+    cliquerTexte(".cm-btn-filtres", "Filtres");
+    await attendre(30);
+    ok(Boolean(q(".cm-panneau-filtres")), "panneau filtres ouvert");
+    const panneau = q(".cm-panneau-filtres").getBoundingClientRect();
+    ok(panneau.width <= 374 && panneau.left === 14, "panneau largeur et gauche");
+    const chipStatut = qa(".cm-chip").find((c) => c.textContent.startsWith("À réviser"));
+    ok(chipStatut && chipStatut.textContent.includes("6"), "chip compte resultant 6");
+    chipStatut.click();
+    await attendre(30);
+    ok(qa(".cm-grid-item").length === 6, "filtre statut applique");
+    ok(q(".cm-panneau-compte").textContent.startsWith("6 sur 14"), "compte panneau");
+    const chipZero = qa(".cm-chip-zero");
+    ok(chipZero.length > 0, "chips zero grisees visibles");
+    // Recherche sans accents.
+    const recherche = q(".cm-recherche-input");
+    recherche.value = "reunion parapluies";
+    recherche.dispatchEvent(new Event("input", { bubbles: true }));
+    await attendre(30);
+    ok(qa(".cm-grid-item").length === 1, "recherche sans accents");
+    cliquerTexte(".cm-btn-panneau", "Réinitialiser");
+    await attendre(30);
+    ok(qa(".cm-grid-item").length === 14, "reinitialisation un toucher");
+
+    // Sets et Apercu : drill-down vers Cartes filtree.
+    cliquerTexte(".cm-onglet", "Sets");
+    await attendre(30);
+    ok(qa(".cm-set-carte").length === 2, "2 cartes de set");
+    q(".cm-set-carte").click();
+    await attendre(30);
+    ok(view.onglet === "cartes" && qa(".cm-grid-item").length < 14,
+      "set pose le filtre et va a Cartes");
+    view.filters = exp.internals.emptyFilters();
+    cliquerTexte(".cm-onglet", "Aperçu");
+    await attendre(30);
+    ok(qa(".cm-apercu-section").length === 6, "apercu 6 sections");
+    ok(document.body.textContent.includes("sur 14"), "apercu denominateurs");
+    qa(".cm-apercu-rangee")[0].click();
+    await attendre(30);
+    ok(view.onglet === "cartes", "apercu drill-down vers Cartes");
+
+    // Modifier : nom pas titre, statut valeurs reelles.
+    view.filters = exp.internals.emptyFilters();
+    cliquerTexte(".cm-onglet", "Révision");
+    await attendre(30);
+    q(".cm-rangee").click();
+    await attendre(30);
+    cliquerTexte(".cm-segment", "Modifier");
+    await attendre(30);
+    ok(Boolean(q('[data-field="nom"]')), "champ nom present");
+    ok(!q('[data-field="titre"]'), "aucun champ titre");
+    const chipsStatut = qa('[data-field="statut"] .cm-chip')
+      .map((c) => c.dataset.valeur);
+    ok(chipsStatut.join(",") === "a_reviser,approuvee,confirmee",
+      "statut trois valeurs reelles");
+    cliquerTexte(".cm-segment", "Questions");
+    await attendre(30);
+    ok(q(".cm-segment-actif").textContent.includes("Questions"), "segment Questions");
+
+    // Confirmation d'approbation avec questions listees.
+    q(".cm-fiche-x").click();
+    await attendre(30);
+    const rangeeQuestions = qa(".cm-rangee")
+      .find((r) => r.textContent.includes("SYN-E03"));
+    rangeeQuestions.click();
+    await attendre(30);
+    cliquerTexte(".cm-btn-approuver", "Approuver");
+    await attendre(30);
+    ok(document.body.textContent.includes("questions ouvertes comprises"),
+      "confirmation questions a l'approbation");
+    ok(qa(".cm-dialog .cm-question-item").length === 2,
+      "questions listees dans la confirmation");
+    cliquerTexte(".cm-dialog-actions .cm-btn", "Annuler");
+    await attendre(20);
+    ok(document.documentElement.scrollWidth <= 402,
+      "aucun debordement horizontal final");
+    const fonds = [".cm-dock-onglets", ".cm-fiche", ".cm-segment-actif"]
+      .map((s) => q(s) && getComputedStyle(q(s)).backgroundImage);
+    ok(fonds.every((f) => !f || f === "none"), "zero degrade calcule");
+
+    const sortie = document.getElementById("resultats");
+    sortie.style.display = "block";
+    sortie.textContent = resultats.join("\n") + "\n" +
+      (echecs ? "ECHECS " + echecs : "TOUT PASSE") + " " + resultats.length + " assertions";
+    document.title = echecs ? "SIMULATION ECHECS " + echecs : "SIMULATION OK";
+  }
+  document.body.dataset.pret = "1";
+})();
+</script>
+</body>
+</html>

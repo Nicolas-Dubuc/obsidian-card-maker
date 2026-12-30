@@ -1,10 +1,13 @@
 # Card Maker
 
 Card Maker is an Obsidian plugin for people who design cards as Markdown
-notes, one note per card. It shows the cards in a grid, opens a full card
-sheet for review, and lets you approve or edit a card without leaving
-Obsidian. The card face is rendered from the note data, and the same
-rendering is reused for an HTML sheet export.
+notes, one note per card. Four tabs in a bottom glass dock organize the
+work: Aperçu (counters with drill down), Cartes (grid), Sets (progress
+per set) and Révision (the review queue, rightmost and the opening
+view). Opening a card shows a fixed sheet with Face, Modifier and
+Questions segments, previous and next navigation, and an approve or
+send back action at thumb height. The card face is rendered from the
+note data, and the same rendering is reused for an HTML sheet export.
 
 The plugin works on desktop and mobile. It makes no network calls: your
 notes stay in your vault.
@@ -18,7 +21,7 @@ Card Maker is distributed through BRAT while it is young.
 3. Enter the repository `Nicolas-Dubuc/obsidian-card-maker`.
 4. Enable Card Maker in Obsidian community plugins settings.
 5. Open the Card Maker view from the ribbon icon or the command palette
-   command "Ouvrir la grille des cartes".
+   command "Ouvrir Card Maker".
 
 BRAT installs the release assets `manifest.json`, `main.js` and
 `styles.css`. Updates arrive through BRAT like other beta plugins.
@@ -67,31 +70,31 @@ A small light, kept on purpose.
 - Texte : invented example only.
 ```
 
-Fields the interface reads and can edit:
+Fields the interface reads and can edit. There is no `titre` field and
+no `chantier` field: the card name lives in `nom`, and the workshop
+(chantier) filter is derived from `choix_chantier`, `projet_chemin`,
+`departement_type` and `interets`.
 
 | Field | Meaning |
 | --- | --- |
 | `id` | Short stable identifier, used in search and captions |
-| `titre` | Card title |
+| `nom` | Card name |
 | `set` | Set or collection name, used as a filter |
-| `statut` | Review status, for example `draft` or `approved` |
-| `forme` | Card shape or format, used as a filter |
-| `chantier` | Workshop or group the card belongs to, used as a filter |
-| `age` | Suggested age or age band, used as a filter |
-| `points_action` | Action point value, a number |
-| `cout` | Cost value, a number |
-| `tag` | One tag, or a list of tags |
+| `statut` | One of `a_reviser`, `approuvee`, `confirmee` |
+| `forme` | One of `evenement`, `projet`, `departement`, `employe`, `type` |
+| `age` | 1 to 4, or absent |
+| `type` | Display type, for example `Compagnie`, `Employé`, `Type` |
+| `points_action`, `choix_chantier`, `tag`, `persistant`, `obligatoire`, `badge_creux` | Company cards (evenement, projet, departement) |
+| `projet_chemin` | Project path, ordered workshops |
+| `departement_type`, `deblocage_dans_boite` | Department cards |
+| `cout`, `interets`, `traits`, `passif`, `ovales` | Employee cards |
+| `stats_depart`, `porte`, `piste`, `nombre_base`, `declencheuse` | Type cards |
 | `deblocage` | Unlock condition, short text |
-| `choix_chantier` | List of workshop choices, one per line in the form |
-| `questions_ouvertes` | List of open questions still to settle |
 
-Sections: `## Text` (or `## Texte`) holds the card text, `## Flavor`
-(or `## Saveur`) holds the flavor text, and `## Decisions`
-(or `## Décisions`) holds dated decisions and answers. Open questions can
-also live in a `## Questions` section as unchecked checkboxes
-(`- [ ] question`). English aliases `title`, `status`, `shape` and a few
-others are read for display, but edits are written to the field names in
-the table above.
+Sections: `## Texte de la carte` holds the card text, `## Saveur` holds
+the flavor text, `## Questions ouvertes` holds one `###` subheading per
+question with `- Statut : ouverte` and `- Source :` bullets, and
+`## Décisions` holds dated decisions and answers with attribution.
 
 ## Settings
 
@@ -114,40 +117,66 @@ the table above.
 
 ## Reviewing, approving and editing
 
-The grid filters by set, status, shape, workshop, age and open questions,
-and searches by title or id. Counters and question badges sit outside the
-card face, never on it. Opening a card keeps your filters and grid
-position, so going back lands exactly where you were.
+Révision is the opening view: cards with `statut: a_reviser` first, then
+cards with open questions, no duplicates, ordered by id, with your
+position in the queue. Cartes is a two column grid with a uniform face
+slot, full titles, and at most two badges per card. Sets shows approval
+progress per set. Aperçu shows counters with denominators for status,
+shape, age, workshop, characteristic and questions, computed on the
+currently filtered cards. Tapping a set or an Aperçu row sets that
+filter and jumps to Cartes.
 
-Approval is only possible from the full card sheet, never from the grid.
-If the card still has open questions, the confirmation names each one
-before you approve. Approving sets `statut` to `approved` (or `approuvée`
-when the current status is in French).
+Filters live in a panel that opens upward from the utility row: chip
+families (status, set, shape, age, workshop, characteristic, questions,
+mandatory, persistent), multi choice with OR inside a family and AND
+between families, plus search over name, id, text, flavor, tag and
+questions, accent and case insensitive. The count on a chip equals the
+resulting count if you toggle that chip. A tap on empty space toggles
+the dock and utility row, scrolling hides them, and the sheet removes
+the dock entirely.
 
-Editing is forms first, the only method: opening a card shows the form
-right away, and there is no touch zone on the face at all. Nothing on
-the face is tappable, and no status or button is drawn on the face.
+Approval is only possible from the full card sheet, never from the
+grid. From the queue it takes three taps: the row, Approuver, then
+Écrire in the confirmation dialog, which names any open questions and
+shows the diff. Approving writes `statut: approuvee`, sending back
+writes `statut: a_reviser`, and the queue advances to the next card in
+the same session with counters recomputed.
 
-The form edits status, `points_action`, `cout`, `age`, `tag`,
-`deblocage`, `choix_chantier` (one choice per line), card text and flavor
-text. It can also answer one open question: the answer is appended to the
-Decisions section with the explicit attribution you type, existing
-attributions are never rewritten, and the question is closed only if you
-tick the box that says so. Answering without ticking leaves the question
-open.
+Editing is form based, in the Modifier segment: opening a card shows the
+Face segment first, never the form by default, and there is no touch
+zone on the face at all. The form only shows fields relevant to the
+card shape, and irrelevant fields are never touched. It can also answer
+one open question: the answer is appended to the Decisions section with
+the explicit attribution you type, existing attributions are never
+rewritten, and the question is closed only if you tick the box that
+says so.
 
-Every write, approval included, shows a line by line diff first and waits
-for your confirmation. Writes are surgical: only the fields and sections
-you changed are touched, the rest of the note is copied as is. Before
+Every write shows a line by line diff first and waits for your
+confirmation. Writes are surgical: only the fields and sections you
+changed are touched, the rest of the note is copied as is. Before
 writing, the plugin re-reads the file and compares its SHA-256 hash with
 the version you were looking at. If the file changed in between, for
 example through sync or another edit, nothing is written and your draft
-is kept on screen so you can copy it and reapply it.
+is kept on screen so you can copy it and reapply it. While writing is
+disabled in settings, a banner says so on the sheet and the Écrire
+button stays disabled with the reason written next to it.
+
+## Shared modules
+
+The native chrome handling, the SVG icon family and the chip filter
+engine are generic modules shared with a sibling plugin. They live in
+`src/shared/` as a vendored copy of the public utility repository
+`Nicolas-Dubuc/obsidian-mobile-commun`, pinned in `src/shared/VERSION`.
+BRAT installs a single `main.js`, so `build.py` bundles the shared
+modules, the rendering engine in `src/core.js` and the interface in
+`src/ui.js` into that one file. There is no runtime sharing between
+plugins.
 
 ## HTML sheet export
 
 The command "Exporter la planche HTML des cartes filtrées", and the
-export button under the grid, create an HTML file in the cards folder
+Planche HTML button in the filter panel, create an HTML file in the
+cards folder
 with the currently filtered cards. Faces come from the same rendering as
 the card sheet. Open the file in a browser to print or save as PDF.
 

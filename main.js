@@ -1,5 +1,451 @@
 "use strict";
-/* Card Maker. Moteur de rendu et interface, un seul fichier pour BRAT. */
+/* Card Maker. Modules partages, moteur de rendu et interface,
+   un seul fichier pour BRAT, genere par build.py depuis src/. */
+/*
+ * Module partage obsidian-mobile-commun : icones SVG inline.
+ * Une seule famille : viewBox 0 0 24 24, fill none, stroke
+ * currentColor, trait 2, bouts et jointures arrondis. La couleur
+ * vient du bouton, jamais codee dans l'icone. Copie vendoree,
+ * voir src/shared/VERSION et le script de synchronisation.
+ */
+const IconesPartagees = (() => {
+  const PATHS = {
+    apercu:
+      '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/>' +
+      '<path d="M22 20H2"/>',
+    cartes:
+      '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+    sets:
+      '<rect x="3" y="7" width="13" height="13" rx="2"/>' +
+      '<path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/>',
+    revision:
+      '<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
+    filtres: '<path d="M4 5h16l-6 7v5l-4 2v-7z"/>',
+    // Arc antihoraire ouvert aux trois quarts, pointe detachee de la
+    // base : le modele de reinitialisation retenu dans l'explorateur.
+    reinitialiser:
+      '<path d="M19.5 9.5A8 8 0 1 0 20 13"/>' +
+      '<path d="M20.5 3.5v5h-5"/>',
+    git:
+      '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>' +
+      '<circle cx="18" cy="8" r="3"/>' +
+      '<path d="M6 9v6M18 11c0 4-5 3-8 5"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    precedent: '<path d="M15 5l-7 7 7 7"/>',
+    suivant: '<path d="M9 5l7 7-7 7"/>',
+    retour: '<path d="M19 12H5"/><path d="M11 18l-6-6 6-6"/>',
+    recherche: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+    recharger:
+      '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+    exporter:
+      '<path d="M12 3v12"/><path d="M6 11l6 6 6-6"/><path d="M4 21h16"/>',
+    modifier: '<path d="M17 3a2.8 2.8 0 1 1 4 4L8 20l-5 1 1-5z"/>',
+    check: '<path d="M4 12.5l5 5L20 6.5"/>',
+    question:
+      '<path d="M9.5 9a2.5 2.5 0 1 1 3.4 2.3c-.8.3-.9 1-.9 1.7"/>' +
+      '<circle cx="12" cy="17.5" r="0.5" fill="currentColor"/>',
+    face: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6"/>',
+  };
+
+  function svg(name, taille) {
+    const t = taille || 20;
+    return (
+      '<svg viewBox="0 0 24 24" width="' + t + '" height="' + t +
+      '" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (PATHS[name] || "") + "</svg>"
+    );
+  }
+
+  return { PATHS, svg };
+})();
+
+
+/*
+ * Module partage obsidian-mobile-commun : moteur de filtres a chips.
+ * Multi-choix OU dans une famille, ET entre familles, recherche
+ * sans accents ni casse. Le compte affiche sur un chip egale le
+ * compte resultant si on bascule ce chip, les autres familles et
+ * la recherche gardees : c'est la regle prouvee dans l'explorateur
+ * de lectures, testee famille par famille.
+ *
+ * Une famille : { key, label, values(item) -> [valeurs], options }
+ * options est la liste ordonnee des valeurs proposees, ou une
+ * fonction (items) -> liste. Les valeurs sont des chaines.
+ * Copie vendoree, voir src/shared/VERSION.
+ */
+const FiltresPartages = (() => {
+  function sansAccents(texte) {
+    return String(texte == null ? "" : texte)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  }
+
+  function createEngine(familles, texteRecherche) {
+    const parCle = {};
+    for (const famille of familles) parCle[famille.key] = famille;
+
+    function empty(search) {
+      const filtres = { search: search || "" };
+      for (const famille of familles) filtres[famille.key] = [];
+      return filtres;
+    }
+
+    function normaliser(filtres) {
+      const f = empty(filtres && filtres.search);
+      for (const famille of familles) {
+        const brut = filtres && filtres[famille.key];
+        if (Array.isArray(brut)) f[famille.key] = brut.map(String);
+        else if (brut) f[famille.key] = [String(brut)];
+      }
+      return f;
+    }
+
+    function options(items, key) {
+      const famille = parCle[key];
+      if (!famille) return [];
+      if (typeof famille.options === "function") return famille.options(items);
+      if (Array.isArray(famille.options)) return famille.options.slice();
+      const vues = new Set();
+      for (const item of items) {
+        for (const valeur of famille.values(item) || []) vues.add(String(valeur));
+      }
+      return Array.from(vues).sort((a, b) => a.localeCompare(b, "fr"));
+    }
+
+    function apply(items, filtres) {
+      const f = normaliser(filtres);
+      const aiguille = sansAccents(f.search);
+      return items.filter((item) => {
+        for (const famille of familles) {
+          const choisies = f[famille.key];
+          if (!choisies.length) continue;
+          const valeurs = (famille.values(item) || []).map(String);
+          if (!choisies.some((choix) => valeurs.includes(choix))) return false;
+        }
+        if (aiguille && texteRecherche) {
+          const foin = sansAccents(texteRecherche(item));
+          const mots = aiguille.split(/\s+/).filter(Boolean);
+          if (!mots.every((mot) => foin.includes(mot))) return false;
+        }
+        return true;
+      });
+    }
+
+    // Bascule un chip : ajoute la valeur si absente, la retire si
+    // presente. Renvoie un nouvel objet filtres, sans muter l'entree.
+    function toggle(filtres, key, valeur) {
+      const f = normaliser(filtres);
+      const v = String(valeur);
+      const liste = f[key] || [];
+      f[key] = liste.includes(v)
+        ? liste.filter((x) => x !== v)
+        : liste.concat([v]);
+      return f;
+    }
+
+    // Pour chaque option d'une famille, le nombre d'items obtenus si
+    // on bascule ce chip. Compte affiche egale compte resultant,
+    // multi-choix inclus.
+    function counts(items, filtres, key) {
+      const resultat = {};
+      for (const valeur of options(items, key)) {
+        resultat[valeur] = apply(items, toggle(filtres, key, valeur)).length;
+      }
+      return resultat;
+    }
+
+    function activeFamilies(filtres) {
+      const f = normaliser(filtres);
+      return familles.filter((famille) => f[famille.key].length > 0)
+        .map((famille) => famille.key);
+    }
+
+    function isActive(filtres) {
+      const f = normaliser(filtres);
+      return Boolean(sansAccents(f.search)) || activeFamilies(f).length > 0;
+    }
+
+    return { familles, empty, normaliser, options, apply, toggle, counts,
+      activeFamilies, isActive, sansAccents };
+  }
+
+  return { createEngine, sansAccents };
+})();
+
+
+/*
+ * Module partage obsidian-mobile-commun : chrome natif Obsidian
+ * 1.16 et chrome d'interface au pouce.
+ *
+ * Fait de plateforme : Obsidian 1.16 rend ses boutons natifs hors
+ * webview, le CSS du plugin ne peut ni les masquer ni les
+ * restyler. La seule route est l'interne non documente
+ * mobileNavbar.hideNavigation, en meilleur effort seulement :
+ * feature-detection, deux frames d'attente, verification par la
+ * classe is-hidden-nav, reprises bornees 250, 600, 1200 ms,
+ * plafond anti-boucle, restauration des que la vue n'est plus
+ * active. Aucun controle essentiel ne depend du masquage.
+ *
+ * Le gestionnaire de chrome d'interface couvre le tap dans le vide
+ * qui bascule dock et rangee utilitaire, et le defilement qui les
+ * masque en fondu. Cartes, boutons, champs, panneaux et fiche ne
+ * declenchent jamais le basculement.
+ *
+ * Parametres : tout ce qui est propre au plugin arrive en options,
+ * aucun identifiant de plugin n'est code ici. Copie vendoree, voir
+ * src/shared/VERSION.
+ */
+const ChromeNatifPartage = (() => {
+  function createNativeChrome(options) {
+    const app = options.app;
+    const getDocument = options.getDocument;
+    const isActive = options.isActive;
+    const isSheetOpen = options.isSheetOpen || (() => false);
+    let observer = null;
+    let timers = [];
+    let generation = 0;
+    let hiddenByUs = false;
+    let revealedByUser = false;
+    let attempts = [];
+
+    function doc() {
+      return getDocument() || null;
+    }
+    function win() {
+      const d = doc();
+      return (d && d.defaultView) || null;
+    }
+    function isHidden() {
+      const d = doc();
+      return Boolean(d && d.body && d.body.classList.contains("is-hidden-nav"));
+    }
+    function hasNativeChrome() {
+      const d = doc();
+      return Boolean(d && d.body && d.body.classList.contains("has-native-chrome"));
+    }
+
+    function cancelScheduled() {
+      generation += 1;
+      const w = win();
+      for (const timer of timers) if (w) w.clearTimeout(timer);
+      timers = [];
+    }
+
+    function schedule(delay, attempt) {
+      const gen = generation;
+      const w = win();
+      if (!w) return;
+      const timer = w.setTimeout(() => {
+        timers = timers.filter((t) => t !== timer);
+        if (gen !== generation) return;
+        execute(attempt || 0);
+      }, Math.max(0, delay || 0));
+      timers.push(timer);
+    }
+
+    // Deux frames avant hideNavigation : appeler pendant le toucher
+    // ou le changement de classe peut etre ignore par Obsidian.
+    function scheduleTwoFrames(attempt) {
+      const gen = generation;
+      const w = win();
+      const go = () => {
+        if (gen !== generation) return;
+        execute(attempt || 0);
+      };
+      if (w && typeof w.requestAnimationFrame === "function") {
+        w.requestAnimationFrame(() => w.requestAnimationFrame(go));
+      } else {
+        schedule(32, attempt);
+      }
+    }
+
+    // Interruptions a ne pas combattre : modale, menu, tiroir
+    // lateral, clavier ouvert hors fiche.
+    function interruption() {
+      const d = doc();
+      if (d && d.querySelector &&
+          d.querySelector(".modal-container, .menu, .workspace-drawer.is-open")) {
+        return true;
+      }
+      const w = win();
+      const vv = w && w.visualViewport;
+      const keyboard = Boolean(vv && w.innerHeight && w.innerHeight - vv.height > 120);
+      return keyboard && !isSheetOpen();
+    }
+
+    function execute(attempt) {
+      if (!isActive() || !hasNativeChrome()) return;
+      if (isHidden()) {
+        hiddenByUs = true;
+        revealedByUser = false;
+        return;
+      }
+      if (interruption()) {
+        schedule(700, attempt);
+        return;
+      }
+      const now = Date.now();
+      attempts = attempts.filter((x) => now - x < 10000);
+      if (attempts.length >= 12) {
+        schedule(Math.max(250, 10000 - (now - attempts[0])), 0);
+        return;
+      }
+      const navbar = app && app.mobileNavbar;
+      if (!navbar || typeof navbar.hideNavigation !== "function") return;
+      attempts.push(now);
+      try {
+        navbar.hideNavigation();
+      } catch (e) { /* API interne absente ou changee. */ }
+      const gen = generation;
+      const w = win();
+      if (!w) return;
+      const timer = w.setTimeout(() => {
+        timers = timers.filter((t) => t !== timer);
+        if (gen !== generation || !isActive()) return;
+        if (isHidden()) {
+          hiddenByUs = true;
+          revealedByUser = false;
+        } else {
+          const delays = [250, 600, 1200];
+          if (attempt < delays.length) schedule(delays[attempt], attempt + 1);
+        }
+      }, 180);
+      timers.push(timer);
+    }
+
+    function installObserver() {
+      if (observer) return;
+      const d = doc();
+      const w = win();
+      if (!d || !d.body || !w || typeof w.MutationObserver !== "function") return;
+      observer = new w.MutationObserver(() => {
+        if (!isActive()) return;
+        if (isHidden()) {
+          hiddenByUs = true;
+          revealedByUser = false;
+          cancelScheduled();
+        } else if (hiddenByUs || revealedByUser) {
+          // Tap qui revele les boutons Obsidian : remasquer apres
+          // deux frames, reprises bornees.
+          revealedByUser = true;
+          scheduleTwoFrames(0);
+        }
+      });
+      observer.observe(d.body, { attributes: true, attributeFilter: ["class"] });
+    }
+
+    function hide() {
+      installObserver();
+      if (!isActive() || !hasNativeChrome()) return;
+      if (isHidden()) {
+        hiddenByUs = true;
+        revealedByUser = false;
+        cancelScheduled();
+        return;
+      }
+      scheduleTwoFrames(0);
+    }
+
+    function restore() {
+      cancelScheduled();
+      attempts = [];
+      revealedByUser = false;
+      if (!hiddenByUs && !isHidden()) return;
+      hiddenByUs = false;
+      const navbar = app && app.mobileNavbar;
+      try {
+        if (navbar && typeof navbar.restoreNavigation === "function") {
+          navbar.restoreNavigation();
+        }
+      } catch (e) { /* API interne absente ou changee. */ }
+    }
+
+    function destroy() {
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      restore();
+    }
+
+    return { hide, restore, destroy, isHidden };
+  }
+
+  /*
+   * Chrome d'interface : tap vide bascule, defilement masque.
+   * options : root (element qui defile), shell() -> element portant
+   * la classe de masquage, hiddenClass, interactiveSelector,
+   * isSheetOpen(), onChange(visible).
+   */
+  function createInterfaceChrome(options) {
+    const root = options.root;
+    const hiddenClass = options.hiddenClass || "chrome-masque";
+    const interactive = options.interactiveSelector ||
+      "button, a, input, select, textarea, label, [role='button']";
+    let visible = true;
+    let lastScrollTop = 0;
+    let ignoreScrollUntil = 0;
+
+    function apply() {
+      const shell = options.shell && options.shell();
+      if (shell) shell.classList.toggle(hiddenClass, !visible);
+      if (options.onChange) options.onChange(visible);
+    }
+    function show() {
+      if (!visible) { visible = true; apply(); }
+    }
+    function hide() {
+      if (visible) { visible = false; apply(); }
+    }
+    function toggle() {
+      visible = !visible;
+      apply();
+    }
+    function isVisible() { return visible; }
+    // Restauration de position apres retour de fiche : ne pas lire
+    // ce saut comme un defilement de l'utilisateur.
+    function ignoreScroll(ms) {
+      ignoreScrollUntil = Date.now() + (ms || 400);
+      lastScrollTop = root.scrollTop;
+    }
+
+    function onClick(event) {
+      if (options.isSheetOpen && options.isSheetOpen()) return;
+      const target = event.target;
+      if (target && target.closest && target.closest(interactive)) return;
+      if (options.isPanelOpen && options.isPanelOpen()) {
+        if (options.onTapOutsidePanel) options.onTapOutsidePanel();
+        return;
+      }
+      toggle();
+    }
+    function onScroll() {
+      const top = root.scrollTop;
+      const delta = top - lastScrollTop;
+      lastScrollTop = top;
+      if (Date.now() < ignoreScrollUntil) return;
+      if (options.isSheetOpen && options.isSheetOpen()) return;
+      if (Math.abs(delta) > 4) hide();
+    }
+
+    root.addEventListener("click", onClick);
+    root.addEventListener("scroll", onScroll, { passive: true });
+    apply();
+
+    function destroy() {
+      root.removeEventListener("click", onClick);
+      root.removeEventListener("scroll", onScroll);
+    }
+    return { show, hide, toggle, isVisible, ignoreScroll, apply, destroy };
+  }
+
+  return { createNativeChrome, createInterfaceChrome };
+})();
+
+
 const Core = (() => {
 /*
  * Card Maker, moteur de rendu autonome.
@@ -1656,42 +2102,27 @@ return {
 /*
  * Card Maker, coquille plugin Obsidian (interface seulement).
  *
- * Integration du moteur de rendu (choix documente) :
- *   Ce fichier suppose un objet Core qui fournit au minimum
- *     Core.buildTree(card)  -> arbre de boites semantique
- *     Core.treeSvg(tree)    -> chaine SVG de la face de la carte
- *   La ligne marquee PLACEHOLDER ci-dessous est le seul point de liaison.
- *   L'integrateur la remplace par concatenation : le contenu de core.js
- *   (qui definit ou exporte Core) est place avant ce fichier dans main.js,
- *   puis la ligne placeholder est retiree. Le main.js final se termine par
- *     module.exports = createPlugin(Core);
- *   En developpement, createPlugin(Core, obsidianModule) accepte aussi un
- *   Core et un module obsidian injectes, ce qui rend la logique testable
- *   hors Obsidian. Sans injection, le Core du placeholder est utilise.
+ * __MARQUEUR_INTEGRATION__ : en developpement, les quatre lignes
+ * require ci-dessous lient le moteur et les modules partages de
+ * src/shared/ (copie vendoree de obsidian-mobile-commun). Au build,
+ * build.py les retire et concatene modules partages, moteur et
+ * cette interface dans le main.js unique que BRAT installe.
  *
- * Objet card passe a Core.buildTree : il porte des alias pour rester
- * compatible avec le moteur, soit id, titre et title, statut et status,
- * set, forme, chantier, age, points_action, cout, tag, deblocage,
- * choix_chantier, texte et text, saveur et flavor, questionsOuvertes,
- * frontmatter (objet brut), data (meme objet), body, sections, path.
+ * Navigation reprise de l'explorateur de lectures : quatre onglets
+ * en pilule verre dans le dock bas, Revision a droite et vue
+ * d'ouverture, rangee utilitaire filtres a gauche et pilule Git et
+ * X a droite, panneau filtres vers le haut, tap vide qui bascule
+ * le chrome, defilement qui le masque, fiche fixe et dock retire
+ * fiche ouverte. Palette orange et vert foret sur anthracite,
+ * zero degrade, titres complets, face pure sans zone tactile.
  *
- * Garanties de cette coquille :
- *   - edition par formulaire seulement, aucune zone tactile sur la face ;
- *   - aucun statut et aucun bouton dessine sur la face rendue par Core ;
- *     les compteurs et metadonnees vivent hors face ;
- *   - chrome repris de l'explorateur de lectures : dock bas a marge de
- *     coin 18 px, pilule Git et X a droite, bande du haut transparente,
- *     titre Obsidian masque, barre du bas Obsidian masquee et navigation
- *     native 1.16 masquee en meilleur effort (hideNavigation), aucun
- *     controle essentiel dans une zone que le chrome natif peut reprendre,
- *     fond anthracite, icones SVG currentColor, titres complets ;
- *   - approbation possible seulement depuis la fiche complete ;
- *   - toute écriture passe par un diff affiche et une confirmation ;
- *   - empreinte SHA-256 du contenu lu, reverifiee avant écriture ;
- *     en cas de conflit, rien n'est écrit et le brouillon est conserve ;
- *   - écriture chirurgicale : seuls les champs modifies changent,
- *     l'attribution existante n'est jamais reécrite, on ajoute seulement ;
- *   - écriture désactivée par défaut dans les réglages.
+ * Garanties : approbation depuis la fiche seulement, diff et
+ * confirmation avant ecriture, empreinte SHA-256 anti ecrasement,
+ * brouillon conserve en conflit, ecriture chirurgicale des seuls
+ * champs modifies, attribution jamais reecrite, ecriture
+ * desactivee par defaut. Aucun champ titre, aucun champ chantier :
+ * le nom vit dans nom, le chantier se derive de choix_chantier,
+ * projet_chemin, departement_type et interets.
  */
 
 
@@ -2197,16 +2628,16 @@ function questionText(item) {
 function extractOpenQuestions(frontmatter, sections) {
   const questions = [];
   const seen = new Set();
-  const add = (item, source) => {
+  const add = (item, source, attributionForcee) => {
     const text = questionText(item);
     if (!text) return;
     const key = normalizeKey(text);
     if (seen.has(key)) return;
     seen.add(key);
-    const attribution =
-      item && typeof item === "object"
-        ? firstText(item, ["attribution", "auteur", "author", "par", "by"])
-        : "";
+    const attribution = attributionForcee ||
+      (item && typeof item === "object"
+        ? firstText(item, ["attribution", "auteur", "author", "par", "by", "source"])
+        : "");
     questions.push({ texte: text, attribution, source });
   };
   for (const key of ["questions_ouvertes", "open_questions", "questions"]) {
@@ -2214,15 +2645,30 @@ function extractOpenQuestions(frontmatter, sections) {
   }
   const section = findSection(sections, QUESTION_HEADINGS);
   if (section) {
-    for (const line of section.text.split(/\r?\n/)) {
-      const open = line.match(/^\s*-\s*\[\s\]\s*(.+)$/);
-      if (open) {
-        add(open[1], "body");
-        continue;
+    // Format reel des notes : un sous-titre par question, avec des
+    // puces Statut et Source. splitSections a deja separe chaque
+    // sous-titre en section propre, on lit les sections suivantes.
+    const indexSection = sections.indexOf(section);
+    let blocs = 0;
+    for (let i = indexSection + 1; i < sections.length; i++) {
+      const sous = sections[i];
+      if (sous.level <= section.level) break;
+      blocs += 1;
+      if (!/Statut\s*:\s*ouverte/i.test(sous.text)) continue;
+      const sourceMatch = sous.text.match(/^\s*-\s*Source\s*:\s*(.+)$/im);
+      add(sous.heading, "body", sourceMatch ? sourceMatch[1].trim() : "");
+    }
+    if (!blocs) {
+      for (const line of section.text.split(/\r?\n/)) {
+        const open = line.match(/^\s*-\s*\[\s\]\s*(.+)$/);
+        if (open) {
+          add(open[1], "body");
+          continue;
+        }
+        if (/^\s*-\s*\[[xX]\]/.test(line)) continue;
+        const plain = line.match(/^\s*-\s+(.+)$/);
+        if (plain && !section.text.includes("[ ]")) add(plain[1], "body");
       }
-      if (/^\s*-\s*\[[xX]\]/.test(line)) continue; // question fermee
-      const plain = line.match(/^\s*-\s+(.+)$/);
-      if (plain && !section.text.includes("[ ]")) add(plain[1], "body");
     }
   }
   return questions;
@@ -2242,7 +2688,7 @@ function parseCardContent(path, content) {
   const saveur = flavorSection
     ? flavorSection.text
     : firstText(frontmatter, ["saveur", "flavor", "flavour"]);
-  const titre = firstText(frontmatter, ["titre", "title", "nom", "name"]);
+  const titre = firstText(frontmatter, ["nom", "name", "titre", "title"]);
   const statut = firstText(frontmatter, ["statut", "status", "etat"]);
   const questionsOuvertes = extractOpenQuestions(frontmatter, sections);
   const card = {
@@ -2254,7 +2700,21 @@ function parseCardContent(path, content) {
     status: statut,
     set: firstText(frontmatter, ["set", "collection", "serie"]),
     forme: firstText(frontmatter, ["forme", "shape", "type", "format"]),
-    chantier: firstText(frontmatter, ["chantier", "site", "atelier", "workshop"]),
+    projet_chemin: asArray(frontmatter.projet_chemin),
+    departement_type: frontmatter.departement_type,
+    interets: asArray(frontmatter.interets),
+    traits: asArray(frontmatter.traits),
+    passif: frontmatter.passif,
+    ovales: frontmatter.ovales,
+    stats_depart: frontmatter.stats_depart,
+    porte: frontmatter.porte,
+    piste: frontmatter.piste,
+    nombre_base: frontmatter.nombre_base,
+    declencheuse: frontmatter.declencheuse,
+    persistant: frontmatter.persistant,
+    obligatoire: frontmatter.obligatoire,
+    badge_creux: frontmatter.badge_creux,
+    deblocage_dans_boite: frontmatter.deblocage_dans_boite,
     age: firstText(frontmatter, ["age", "âge", "tranche_age"]),
     points_action: frontmatter.points_action,
     cout: frontmatter.cout !== undefined ? frontmatter.cout : frontmatter["coût"],
@@ -2283,8 +2743,7 @@ function parseCardContent(path, content) {
         questionsOuvertes: card.questionsOuvertes,
         openQuestions: card.openQuestions, frontmatter: card.frontmatter,
         data: card.data, body: card.body, sections: card.sections,
-        hasFrontmatter: card.hasFrontmatter, rawContent: card.rawContent,
-        chantier: card.chantier };
+        hasFrontmatter: card.hasFrontmatter, rawContent: card.rawContent };
       Object.assign(card, parsed, keep);
       card.nom = parsed.nom || card.titre;
       card.titre = card.nom; card.title = card.nom;
@@ -2296,74 +2755,207 @@ function parseCardContent(path, content) {
 }
 
 // ---------------------------------------------------------------------------
-// Filtres et recherche (purs)
+// Vocabulaire reel des notes et familles de filtres.
+// Aucun champ chantier, aucun champ titre dans les notes : le nom
+// vit dans nom, le chantier se derive de quatre champs.
 // ---------------------------------------------------------------------------
 
-const FILTER_FIELDS = [
-  { key: "set", label: "Set" },
-  { key: "statut", label: "Statut" },
-  { key: "forme", label: "Forme" },
-  { key: "chantier", label: "Chantier" },
-  { key: "age", label: "Âge" },
+const STATUTS = [
+  { value: "a_reviser", label: "À réviser" },
+  { value: "approuvee", label: "Approuvée" },
+  { value: "confirmee", label: "Confirmée" },
+];
+const STATUT_LABELS = { a_reviser: "À réviser", approuvee: "Approuvée", confirmee: "Confirmée" };
+const FORMES_LABELS = {
+  evenement: "Événement", projet: "Projet", departement: "Département",
+  employe: "Employé", type: "Type",
+};
+const CHANTIERS = (typeof Core !== "undefined" && Core && Core.CHANTIERS) ||
+  ["Projets", "Offre", "Demande", "RH", "IT", "Finances"];
+const CARACTERISTIQUES = (typeof Core !== "undefined" && Core && Core.CARAC_NAMES) ||
+  ["Social", "Environnemental", "Gouvernance", "Légal", "Criminel", "Performance"];
+
+// Union ordonnee des quatre champs qui portent un chantier.
+function chantiersDerives(card) {
+  const vus = new Set();
+  const ajouter = (valeur) => {
+    for (const item of asArray(valeur)) {
+      const texte = asText(item);
+      if (CHANTIERS.includes(texte)) vus.add(texte);
+    }
+  };
+  ajouter(card.choix_chantier);
+  ajouter(card.projet_chemin);
+  ajouter(card.departement_type);
+  ajouter(card.interets);
+  return CHANTIERS.filter((chantier) => vus.has(chantier));
+}
+
+function caracteristiques(card) {
+  return asArray(card.tag).map(asText).filter(Boolean);
+}
+
+function texteRechercheCarte(card) {
+  return [
+    card.nom, card.titre, card.id, card.texte, card.saveur,
+    caracteristiques(card).join(" "),
+    (card.questionsOuvertes || []).map((q) => q.texte).join(" "),
+  ].join(" ");
+}
+
+const FAMILLES_FILTRES = [
+  { key: "statut", label: "Statut", options: STATUTS.map((s) => s.value),
+    labels: STATUT_LABELS, values: (card) => (card.statut ? [card.statut] : []) },
+  { key: "set", label: "Set", values: (card) => (card.set ? [card.set] : []) },
+  { key: "forme", label: "Forme", options: Object.keys(FORMES_LABELS),
+    labels: FORMES_LABELS, values: (card) => (card.forme ? [card.forme] : []) },
+  { key: "age", label: "Âge", options: ["1", "2", "3", "4", "sans"],
+    labels: { sans: "Sans âge" },
+    values: (card) => [card.age === "" || card.age === null || card.age === undefined
+      ? "sans" : String(card.age)] },
+  { key: "chantier", label: "Chantier", options: CHANTIERS.slice(),
+    values: (card) => chantiersDerives(card) },
+  { key: "caracteristique", label: "Caractéristique",
+    options: CARACTERISTIQUES.slice(), values: (card) => caracteristiques(card) },
+  { key: "questions", label: "Questions", options: ["avec", "sans"],
+    labels: { avec: "Avec questions", sans: "Sans question" },
+    values: (card) => [card.questionsOuvertes.length > 0 ? "avec" : "sans"] },
+  { key: "obligatoire", label: "Obligatoire", options: ["oui", "non"],
+    labels: { oui: "Obligatoire", non: "Non obligatoire" },
+    values: (card) => [card.obligatoire ? "oui" : "non"] },
+  { key: "persistant", label: "Persistant", options: ["oui", "non"],
+    labels: { oui: "Persistant", non: "Non persistant" },
+    values: (card) => [card.persistant ? "oui" : "non"] },
+];
+
+const moteurFiltres = FiltresPartages.createEngine(FAMILLES_FILTRES, texteRechercheCarte);
+const TRIS = [
+  { value: "id", label: "Id" },
+  { value: "titre", label: "Titre" },
+  { value: "age", label: "Âge" },
+  { value: "statut", label: "Statut" },
 ];
 
 function emptyFilters() {
-  return { set: "", statut: "", forme: "", chantier: "", age: "", questions: "", search: "" };
+  const filtres = moteurFiltres.empty();
+  filtres.tri = "id";
+  return filtres;
+}
+
+function normaliserFiltres(filters) {
+  const filtres = moteurFiltres.normaliser(filters);
+  filtres.tri = TRIS.some((tri) => tri.value === (filters && filters.tri))
+    ? filters.tri : "id";
+  return filtres;
 }
 
 function filterOptions(cards, key) {
-  const values = new Set();
-  for (const card of cards) {
-    const value = asText(card[key]);
-    if (value) values.add(value);
-  }
-  return Array.from(values).sort((a, b) => a.localeCompare(b, "fr"));
+  return moteurFiltres.options(cards, key);
 }
 
 function applyFilters(cards, filters) {
-  const f = Object.assign(emptyFilters(), filters || {});
-  const needle = normalizeKey(f.search);
-  return cards.filter((card) => {
-    for (const field of FILTER_FIELDS) {
-      if (f[field.key] && asText(card[field.key]) !== f[field.key]) return false;
-    }
-    if (f.questions === "avec" && card.questionsOuvertes.length === 0) return false;
-    if (f.questions === "sans" && card.questionsOuvertes.length > 0) return false;
-    if (needle) {
-      const haystack = normalizeKey(card.titre + " " + card.id);
-      if (!haystack.includes(needle)) return false;
-    }
-    return true;
-  });
+  return moteurFiltres.apply(cards, normaliserFiltres(filters));
 }
 
-// Pour chaque valeur d'un filtre, le nombre de cartes que l'on obtient
-// vraiment si on la choisit, les autres filtres et la recherche gardes.
-// Le compte affiche dans l'option est donc le compte resultant.
+// Compte affiche sur un chip egale compte resultant si on bascule
+// ce chip, multi-choix et recherche inclus.
 function filterOptionCounts(cards, filters, key) {
-  const counts = {};
-  for (const value of filterOptions(cards, key)) {
-    const trial = Object.assign(emptyFilters(), filters || {}, { [key]: value });
-    counts[value] = applyFilters(cards, trial).length;
-  }
-  return counts;
+  return moteurFiltres.counts(cards, normaliserFiltres(filters), key);
 }
 
 function questionOptionCounts(cards, filters) {
-  const counts = {};
-  for (const value of ["avec", "sans"]) {
-    const trial = Object.assign(emptyFilters(), filters || {}, { questions: value });
-    counts[value] = applyFilters(cards, trial).length;
-  }
-  return counts;
+  return filterOptionCounts(cards, filters, "questions");
 }
 
 function counters(cards) {
   return {
     total: cards.length,
+    aReviser: cards.filter((card) => card.statut === "a_reviser").length,
+    approuvees: cards.filter((card) => card.statut === "approuvee").length,
+    confirmees: cards.filter((card) => card.statut === "confirmee").length,
     questions: cards.reduce((sum, card) => sum + card.questionsOuvertes.length, 0),
     avecQuestions: cards.filter((card) => card.questionsOuvertes.length > 0).length,
   };
+}
+
+function comparerId(a, b) {
+  return String(a.id || a.path).localeCompare(String(b.id || b.path), "fr",
+    { numeric: true });
+}
+
+function trierCartes(cards, tri) {
+  const copie = cards.slice();
+  if (tri === "titre") {
+    copie.sort((a, b) => String(a.nom || a.titre || "").localeCompare(
+      String(b.nom || b.titre || ""), "fr") || comparerId(a, b));
+  } else if (tri === "age") {
+    const rang = (card) => {
+      const age = Number(card.age);
+      return Number.isFinite(age) && card.age !== "" && card.age != null ? age : 99;
+    };
+    copie.sort((a, b) => rang(a) - rang(b) || comparerId(a, b));
+  } else if (tri === "statut") {
+    const rang = (card) => {
+      const index = STATUTS.findIndex((s) => s.value === card.statut);
+      return index === -1 ? 99 : index;
+    };
+    copie.sort((a, b) => rang(a) - rang(b) || comparerId(a, b));
+  } else {
+    copie.sort(comparerId);
+  }
+  return copie;
+}
+
+// File de revision : d'abord les a_reviser, puis les cartes avec
+// questions ouvertes pas encore dans la file, ordre id dans chaque
+// groupe, sans doublon.
+function fileRevision(cards) {
+  const aReviser = trierCartes(
+    cards.filter((card) => card.statut === "a_reviser"), "id");
+  const deja = new Set(aReviser.map((card) => card.path));
+  const avecQuestions = trierCartes(
+    cards.filter((card) => card.questionsOuvertes.length > 0 && !deja.has(card.path)),
+    "id");
+  return aReviser.concat(avecQuestions);
+}
+
+// Agregations pour l'Apercu, calculees sur l'ensemble passe (les
+// cartes filtrees) : compte et denominateur par valeur.
+function agregations(cards) {
+  const resultat = {};
+  for (const famille of FAMILLES_FILTRES) {
+    const lignes = [];
+    for (const valeur of moteurFiltres.options(cards, famille.key)) {
+      const compte = cards.filter((card) =>
+        (famille.values(card) || []).map(String).includes(String(valeur))).length;
+      lignes.push({ valeur, compte, denominateur: cards.length });
+    }
+    resultat[famille.key] = lignes;
+  }
+  return resultat;
+}
+
+function setsResume(cards) {
+  const parSet = new Map();
+  for (const card of cards) {
+    const nom = card.set || "Sans set";
+    if (!parSet.has(nom)) parSet.set(nom, []);
+    parSet.get(nom).push(card);
+  }
+  return Array.from(parSet.entries())
+    .sort((a, b) => a[0].localeCompare(b[0], "fr"))
+    .map(([nom, cartes]) => {
+      const formes = {};
+      for (const card of cartes) formes[card.forme] = (formes[card.forme] || 0) + 1;
+      return {
+        nom,
+        total: cartes.length,
+        approuvees: cartes.filter((card) => card.statut === "approuvee").length,
+        aReviser: cartes.filter((card) => card.statut === "a_reviser").length,
+        questions: cartes.reduce((sum, card) => sum + card.questionsOuvertes.length, 0),
+        formes,
+      };
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -2484,14 +3076,29 @@ function appendDecision(content, line) {
   return out.join("\n");
 }
 
-// Ferme une question seulement sur demande explicite : case cochee dans
-// le corps, ou retrait de l'item dans la liste frontmatter concernee.
+// Ferme une question seulement sur demande explicite.
 function closeQuestion(content, card, question) {
   let text = String(content);
   const escaped = question.texte.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const checkbox = new RegExp("^(\\s*-\\s*)\\[\\s\\](\\s*" + escaped + "\\s*)$", "m");
   if (checkbox.test(text)) {
     return text.replace(checkbox, "$1[x]$2");
+  }
+  // Format reel : sous-titre de la question, puce Statut ouverte
+  // passee a fermee dans ce bloc seulement.
+  const lignes = text.split(/\r?\n/);
+  let dansBloc = false;
+  for (let i = 0; i < lignes.length; i++) {
+    if (/^###\s+/.test(lignes[i])) {
+      dansBloc = normalizeKey(lignes[i].replace(/^###\s+/, "")) ===
+        normalizeKey(question.texte);
+      continue;
+    }
+    if (/^#{1,2}\s+/.test(lignes[i])) dansBloc = false;
+    if (dansBloc && /^\s*-\s*Statut\s*:\s*ouverte\s*$/i.test(lignes[i])) {
+      lignes[i] = lignes[i].replace(/ouverte/i, "fermée");
+      return lignes.join("\n");
+    }
   }
   for (const key of ["questions_ouvertes", "open_questions", "questions"]) {
     const items = asArray(card.frontmatter[key]);
@@ -2506,42 +3113,169 @@ function closeQuestion(content, card, question) {
   return text;
 }
 
+// Remplace des sous-cles indentees sous une cle de frontmatter
+// (stats_depart, porte), en gardant les autres sous-cles et tout le
+// reste du document. Ajoute la cle et ses sous-cles si absente.
+function setFrontmatterNested(content, key, entries) {
+  const text = String(content);
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/);
+  const nouvelles = Object.entries(entries)
+    .filter(([, value]) => value !== undefined)
+    .map(([sousCle, value]) => "  " + sousCle + ": " + yamlScalar(value));
+  if (!match) {
+    return "---\n" + key + ":\n" + nouvelles.join("\n") + "\n---\n\n" +
+      text.replace(/^\n+/, "");
+  }
+  const lines = match[1].split(/\r?\n/);
+  const out = [];
+  let i = 0;
+  let replaced = false;
+  while (i < lines.length) {
+    const keyMatch = lines[i].match(/^([^:\s][^:]*):/);
+    if (keyMatch && keyMatch[1].trim() === key && !replaced) {
+      replaced = true;
+      out.push(key + ":");
+      i += 1;
+      const restantes = new Map(Object.entries(entries)
+        .filter(([, value]) => value !== undefined));
+      while (i < lines.length && /^\s+\S/.test(lines[i])) {
+        const sous = lines[i].match(/^\s+([^:]+):/);
+        const sousCle = sous && sous[1].trim();
+        if (sousCle && restantes.has(sousCle)) {
+          out.push("  " + sousCle + ": " + yamlScalar(restantes.get(sousCle)));
+          restantes.delete(sousCle);
+        } else {
+          out.push(lines[i]);
+        }
+        i += 1;
+      }
+      for (const [sousCle, value] of restantes) {
+        out.push("  " + sousCle + ": " + yamlScalar(value));
+      }
+      continue;
+    }
+    out.push(lines[i]);
+    i += 1;
+  }
+  if (!replaced) {
+    out.push(key + ":");
+    out.push.apply(out, nouvelles);
+  }
+  const rest = text.slice(match[0].length);
+  return "---\n" + out.join("\n") + "\n---\n" + rest;
+}
+
+// Remplace le bloc piste (liste de moments et eclairs) en gardant
+// la forme exacte des lignes d'origine.
+function setFrontmatterPiste(content, piste) {
+  const lignes = [];
+  for (const etape of piste) {
+    lignes.push("  - moment: " + yamlScalar(etape.moment));
+    lignes.push("    eclairs: " + yamlScalar(Number(etape.eclairs)));
+  }
+  const text = String(content);
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/);
+  if (!match) {
+    return "---\npiste:\n" + lignes.join("\n") + "\n---\n\n" + text.replace(/^\n+/, "");
+  }
+  const lines = match[1].split(/\r?\n/);
+  const out = [];
+  let i = 0;
+  let replaced = false;
+  while (i < lines.length) {
+    const keyMatch = lines[i].match(/^([^:\s][^:]*):/);
+    if (keyMatch && keyMatch[1].trim() === "piste" && !replaced) {
+      replaced = true;
+      out.push("piste:");
+      out.push.apply(out, lignes);
+      i += 1;
+      while (i < lines.length && /^\s+\S/.test(lines[i])) i += 1;
+      continue;
+    }
+    out.push(lines[i]);
+    i += 1;
+  }
+  if (!replaced) {
+    out.push("piste:");
+    out.push.apply(out, lignes);
+  }
+  const rest = text.slice(match[0].length);
+  return "---\n" + out.join("\n") + "\n---\n" + rest;
+}
+
 /*
  * Construit le nouveau contenu a partir des modifications demandees.
- * edits : { statut, points_action, cout, age, tag, deblocage,
- *           choix_chantier (tableau), titre, texte, saveur,
- *           reponse: { question, texte, attribution, fermer } }
- * Seules les cles presentes dans edits sont touchees.
+ * edits : { nom, statut, points_action, cout, age, tag, deblocage,
+ *           departement_type, passif, ovales, nombre_base,
+ *           declencheuse, persistant, obligatoire, badge_creux,
+ *           deblocage_dans_boite, choix_chantier, interets,
+ *           projet_chemin, traits, stats_depart, porte, piste,
+ *           texte, saveur, reponse }
+ * Seules les cles presentes dans edits sont touchees. Aucun champ
+ * titre n'est jamais ecrit : un edit titre est redirige vers nom.
+ * Le statut doit etre une des trois valeurs reelles.
  */
 function buildUpdatedContent(card, edits) {
   let content = card.rawContent;
-  const scalarKeys = ["titre", "statut", "points_action", "cout", "age", "tag", "deblocage"];
+  const demande = Object.assign({}, edits);
+  if (demande.titre !== undefined && demande.nom === undefined) {
+    demande.nom = demande.titre;
+  }
+  delete demande.titre;
+  if (demande.statut !== undefined &&
+      !STATUTS.some((s) => s.value === demande.statut)) {
+    throw new Error("Statut inconnu : " + demande.statut);
+  }
+  const scalarKeys = ["nom", "statut", "points_action", "cout", "age", "tag",
+    "deblocage", "departement_type", "passif", "ovales", "nombre_base",
+    "declencheuse", "persistant", "obligatoire", "badge_creux",
+    "deblocage_dans_boite"];
   for (const key of scalarKeys) {
-    if (edits[key] === undefined) continue;
-    let value = edits[key];
-    // Preserver le type d'origine pour tag : liste reste liste.
+    if (demande[key] === undefined) continue;
+    let value = demande[key];
     if (key === "tag" && Array.isArray(card.tag)) {
-      value = asText(value)
-        .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean);
+      value = asArray(value).map(asText).filter(Boolean);
+      if (value.length === 1) value = value[0];
     }
-    if ((key === "points_action" || key === "cout") && value !== "" && !Number.isNaN(Number(value))) {
+    if (["points_action", "cout", "ovales", "nombre_base", "age"].includes(key) &&
+        value !== "" && value !== null && !Number.isNaN(Number(value))) {
       value = Number(value);
     }
     content = setFrontmatterKey(content, key, value);
   }
-  if (edits.choix_chantier !== undefined) {
-    content = setFrontmatterKey(content, "choix_chantier", asArray(edits.choix_chantier));
+  for (const key of ["choix_chantier", "interets", "projet_chemin", "traits"]) {
+    if (demande[key] !== undefined) {
+      content = setFrontmatterKey(content, key, asArray(demande[key]));
+    }
   }
-  if (edits.texte !== undefined) {
-    content = setSectionText(content, TEXT_HEADINGS, edits.texte, "Texte");
+  if (demande.stats_depart !== undefined) {
+    const stats = {};
+    for (const [cle, value] of Object.entries(demande.stats_depart)) {
+      if (value !== "" && value !== null && value !== undefined) {
+        stats[cle] = Number(value);
+      }
+    }
+    content = setFrontmatterNested(content, "stats_depart", stats);
   }
-  if (edits.saveur !== undefined) {
-    content = setSectionText(content, FLAVOR_HEADINGS, edits.saveur, "Saveur");
+  if (demande.porte !== undefined) {
+    const porte = {};
+    if (demande.porte.caracteristique) porte.caracteristique = demande.porte.caracteristique;
+    if (demande.porte.minimum !== "" && demande.porte.minimum != null) {
+      porte.minimum = Number(demande.porte.minimum);
+    }
+    content = setFrontmatterNested(content, "porte", porte);
   }
-  if (edits.reponse && asText(edits.reponse.texte)) {
-    const reponse = edits.reponse;
+  if (demande.piste !== undefined) {
+    content = setFrontmatterPiste(content, demande.piste);
+  }
+  if (demande.texte !== undefined) {
+    content = setSectionText(content, TEXT_HEADINGS, demande.texte, "Texte");
+  }
+  if (demande.saveur !== undefined) {
+    content = setSectionText(content, FLAVOR_HEADINGS, demande.saveur, "Saveur");
+  }
+  if (demande.reponse && asText(demande.reponse.texte)) {
+    const reponse = demande.reponse;
     const date = new Date().toISOString().slice(0, 10);
     const questionPart = reponse.question ? " à « " + reponse.question + " »" : "";
     const line =
@@ -2702,35 +3436,11 @@ function createPlugin(CoreInput, obsidianInput) {
     return node;
   }
 
-  // Icones SVG en currentColor, comme l'explorateur : aucun glyphe
-  // texte, la couleur suit le bouton.
-  const ICONS = {
-    refresh:
-      '<path d="M21 12a9 9 0 1 1-2.64-6.36"/>' +
-      '<path d="M21 3v6h-6"/>',
-    back: '<path d="M19 12H5"/><path d="M11 18l-6-6 6-6"/>',
-    git:
-      '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>' +
-      '<circle cx="18" cy="8" r="3"/>' +
-      '<path d="M6 9v6M18 11c0 4-5 3-8 5"/>',
-    x: '<path d="M6 6l12 12M18 6L6 18"/>',
-    filter:
-      '<path d="M4 5h16l-6 7v5l-4 2v-7z"/>',
-    export:
-      '<path d="M12 3v12"/><path d="M6 11l6 6 6-6"/>' +
-      '<path d="M4 21h16"/>',
-    edit:
-      '<path d="M17 3a2.8 2.8 0 1 1 4 4L8 20l-5 1 1-5z"/>',
-    check: '<path d="M4 12.5l5 5L20 6.5"/>',
-  };
-
-  function icon(name) {
+  // Icones SVG du module partage, currentColor, couleur du bouton.
+  function icon(name, taille) {
     const span = h("span", "cm-icon");
     span.setAttribute("aria-hidden", "true");
-    span.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-      'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-      (ICONS[name] || "") + "</svg>";
+    span.innerHTML = IconesPartagees.svg(name, taille || 20);
     return span;
   }
 
@@ -2743,33 +3453,50 @@ function createPlugin(CoreInput, obsidianInput) {
     return node;
   }
 
+  const ONGLETS = [
+    { key: "apercu", label: "Aperçu", icon: "apercu" },
+    { key: "cartes", label: "Cartes", icon: "cartes" },
+    { key: "sets", label: "Sets", icon: "sets" },
+    { key: "revision", label: "Révision", icon: "revision" },
+  ];
+
+  function pastilleStatut(statut) {
+    const label = STATUT_LABELS[statut] || statut || "Sans statut";
+    return h("span", "cm-pastille cm-pastille-statut-" + (statut || "inconnu"), label);
+  }
+
+  function pastilleQuestions(card) {
+    const n = card.questionsOuvertes.length;
+    if (!n) return null;
+    return h("span", "cm-pastille cm-pastille-questions",
+      n + " question" + (n > 1 ? "s" : ""));
+  }
+
   class CardMakerView extends ItemView {
     constructor(leaf, plugin) {
       super(leaf);
       this.plugin = plugin;
       this.cards = [];
       this.filters = emptyFilters();
+      this.onglet = "revision"; // vue d'ouverture, a droite
       this.selectedPath = null;
+      this.segment = "face";
       this.editing = false;
-      this.focusField = null;
-      this.gridScroll = 0;
-      this.pendingWrite = null; // { path, baseHash, baseContent, newContent, label }
-      this.pendingApproval = false;
-      this.conflict = null; // { path, draftContent, message }
+      this.contexte = null; // { type, liste: [paths] }
+      this.panneauFiltres = false;
+      this.scrollParOnglet = {};
+      this.surlignePath = null;
+      this.brouillon = {}; // champs du formulaire, survit aux segments
+      this.pendingWrite = null;
+      this.conflict = null;
       this.loading = false;
+      this.chromeInterface = null;
+      this.observateurFaces = null;
     }
 
-    getViewType() {
-      return VIEW_TYPE;
-    }
-
-    getDisplayText() {
-      return "Card Maker";
-    }
-
-    getIcon() {
-      return "layers";
-    }
+    getViewType() { return VIEW_TYPE; }
+    getDisplayText() { return "Card Maker"; }
+    getIcon() { return "layers"; }
 
     async onOpen() {
       this.contentEl.classList.add("cm-view");
@@ -2779,10 +3506,22 @@ function createPlugin(CoreInput, obsidianInput) {
       if (win && this.registerDomEvent) {
         this.registerDomEvent(win, "resize", () => this.appliquerGeometrie());
       }
+      this.chromeInterface = ChromeNatifPartage.createInterfaceChrome({
+        root: this.contentEl,
+        shell: () => this.contentEl.querySelector(".cm-shell"),
+        hiddenClass: "cm-chrome-masque",
+        interactiveSelector:
+          "button, a, input, select, textarea, label, [role='button'], " +
+          ".cm-panneau-filtres, .cm-fiche, .cm-overlay",
+        isSheetOpen: () => Boolean(this.selectedPath),
+        isPanelOpen: () => this.panneauFiltres,
+        onTapOutsidePanel: () => {
+          this.panneauFiltres = false;
+          this.render();
+        },
+      });
       this.appliquerGeometrie();
       this.plugin.majChrome();
-      // Assets en parallele : la grille part tout de suite en repli,
-      // le chargeur re-rend quand polices et logos sont prets.
       this.plugin.chargerAssets("vue");
       await this.reload();
       this.appliquerGeometrie();
@@ -2790,26 +3529,19 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     async onClose() {
+      if (this.chromeInterface) this.chromeInterface.destroy();
+      if (this.observateurFaces) this.observateurFaces.disconnect();
       const feuille = this.contentEl.closest(".workspace-leaf");
       if (feuille) feuille.classList.remove("card-maker-feuille");
       this.plugin.restaurerNavigationNative();
       this.plugin.majChrome();
-      this.contentEl.empty && this.contentEl.empty();
+      if (this.contentEl.empty) this.contentEl.empty();
     }
 
-    // Menu Plus d'options de la vue : les deux commandes du chrome,
-    // comme l'explorateur. Pas d'addAction, en 1.16 Obsidian les
-    // afficherait dans sa pilule native du haut, en double du dock.
     onPaneMenu(menu) {
       this.plugin.remplirMenuCardMaker(menu);
     }
 
-    // Geometrie mesuree, jamais supposee : si le haut de la vue passe
-    // sous la Dynamic Island (navigation native masquee), on reserve
-    // juste ce qu'il faut pour que notre en-tete commence a y68, sous
-    // le bas de l'ilot. Sinon reserve zero, la vue commence deja sous
-    // l'en-tete Obsidian. Aucun controle essentiel ne vit dans la
-    // zone native du haut.
     appliquerGeometrie() {
       const hautVue = this.contentEl.getBoundingClientRect().top;
       const reserve = Math.max(0, Math.min(120, 68 - hautVue));
@@ -2822,7 +3554,7 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     filteredCards() {
-      return applyFilters(this.cards, this.filters);
+      return trierCartes(applyFilters(this.cards, this.filters), this.filters.tri);
     }
 
     async reload(keepSelection) {
@@ -2830,9 +3562,8 @@ function createPlugin(CoreInput, obsidianInput) {
       this.render();
       try {
         this.cards = await this.plugin.loadCards();
-        if (!keepSelection) {
-          // La selection survit au rechargement si la carte existe encore.
-          if (this.selectedPath && !this.selectedCard()) this.selectedPath = null;
+        if (!keepSelection && this.selectedPath && !this.selectedCard()) {
+          this.selectedPath = null;
         }
       } catch (error) {
         new Notice("Card Maker : lecture impossible. " + (error && error.message));
@@ -2841,8 +3572,6 @@ function createPlugin(CoreInput, obsidianInput) {
       this.render();
     }
 
-    // -- Rendu de la face : Core seulement, aucun statut, aucun bouton,
-    // aucune zone tactile. L'edition vit dans le formulaire, hors face.
     renderFace(card) {
       const wrap = h("div", "cm-face-wrap");
       const face = h("div", "cm-face");
@@ -2850,8 +3579,7 @@ function createPlugin(CoreInput, obsidianInput) {
         face.innerHTML = sanitizeSvg(core.treeSvg(core.buildTree(card)));
       } catch (error) {
         face.appendChild(
-          h("div", "cm-face-error", "Erreur de rendu : " + (error && error.message))
-        );
+          h("div", "cm-face-error", "Erreur de rendu : " + (error && error.message)));
       }
       wrap.appendChild(face);
       return wrap;
@@ -2859,10 +3587,10 @@ function createPlugin(CoreInput, obsidianInput) {
 
     render() {
       const root = this.contentEl;
-      // Fiche fixe, aucun saut : la position de defilement survit au
-      // re-rendu. Ouvrir une carte et revenir a la grille fixent
-      // explicitement leur position apres le rendu.
-      const scroll = root.scrollTop;
+      if (this.observateurFaces) {
+        this.observateurFaces.disconnect();
+        this.observateurFaces = null;
+      }
       root.innerHTML = "";
       const shell = h("div", "cm-shell");
       root.appendChild(shell);
@@ -2871,40 +3599,61 @@ function createPlugin(CoreInput, obsidianInput) {
         return;
       }
       const card = this.selectedCard();
-      if (card) this.renderDetail(shell, card);
-      else this.renderGrid(shell);
-      if (this.pendingApproval && card) this.renderApprovalConfirm(shell, card);
+      // La liste reste montee sous la fiche : retour a l'onglet, aux
+      // filtres et au scroll exacts, dock retire pendant la fiche.
+      this.renderOnglet(shell);
+      if (card) this.renderFiche(shell, card);
+      else this.renderNavigation(shell);
       if (this.pendingWrite) this.renderDiffConfirm(shell);
       if (this.conflict) this.renderConflict(shell);
-      if (scroll) root.scrollTop = scroll;
+      if (this.chromeInterface) this.chromeInterface.apply();
     }
 
-    renderHeader(shell, title, subtitle) {
+    renderOnglet(shell) {
+      if (this.onglet === "apercu") this.renderApercu(shell);
+      else if (this.onglet === "cartes") this.renderCartes(shell);
+      else if (this.onglet === "sets") this.renderSets(shell);
+      else this.renderRevision(shell);
+    }
+
+    entete(shell, titre, sousTitre) {
       const header = h("header", "cm-header");
-      const titles = h("div", "cm-header-titles");
-      titles.appendChild(h("div", "cm-header-title", title));
-      if (subtitle) {
-        const sub = h("div", "cm-header-subtitle", subtitle);
-        sub.id = "cm-header-subtitle";
-        titles.appendChild(sub);
-      }
-      header.appendChild(titles);
-      const reload = button("cm-btn-ghost cm-btn-icon", "", () => this.reload(true), "refresh");
-      reload.setAttribute("aria-label", "Recharger les cartes");
-      reload.title = "Recharger les cartes";
-      header.appendChild(reload);
+      header.appendChild(h("div", "cm-header-title", titre));
+      if (sousTitre) header.appendChild(h("div", "cm-header-subtitle", sousTitre));
       shell.appendChild(header);
       return header;
     }
 
-    // Dock bas, pattern explorateur : marge de coin 18 px, actions en
-    // pilule pleine largeur, pilule Git et X fusionnes a droite juste
-    // au-dessus. Le conteneur ne capte aucun toucher, seuls les
-    // boutons le font, le contenu defile dessous.
-    renderDock(shell, actions) {
-      const dock = h("nav", "cm-dock");
-      dock.setAttribute("aria-label", "Actions Card Maker");
-      const utilitaire = h("div", "cm-dock-utilitaire");
+    // -- Navigation : pilule verre pleine largeur, rangee utilitaire
+    // au-dessus, conteneur sans capture de toucher.
+    renderNavigation(shell) {
+      const counts = counters(this.cards);
+      const filtrees = applyFilters(this.cards, this.filters).length;
+      const famillesActives = moteurFiltres.activeFamilies(this.filters).length +
+        (this.filters.search ? 1 : 0);
+
+      const utilitaire = h("div", "cm-rangee-utilitaire");
+      const gauche = h("div", "cm-utilitaire-gauche");
+      if (this.onglet !== "revision") {
+        const filtresBtn = button("cm-pilule-verre cm-btn-filtres", "Filtres", () => {
+          this.panneauFiltres = !this.panneauFiltres;
+          this.render();
+        }, "filtres");
+        filtresBtn.setAttribute("aria-expanded", this.panneauFiltres ? "true" : "false");
+        if (famillesActives > 0) {
+          filtresBtn.appendChild(h("span", "cm-badge-compteur", String(famillesActives)));
+        }
+        gauche.appendChild(filtresBtn);
+        const reset = button("cm-pilule-verre cm-btn-rond", "", () => {
+          this.filters = emptyFilters();
+          this.render();
+        }, "reinitialiser");
+        reset.setAttribute("aria-label", "Réinitialiser les filtres");
+        reset.title = "Réinitialiser les filtres";
+        gauche.appendChild(reset);
+      }
+      utilitaire.appendChild(gauche);
+
       const pilule = h("div", "cm-pilule-git-x");
       pilule.setAttribute("role", "group");
       pilule.setAttribute("aria-label", "Panneau Git et fermeture");
@@ -2920,298 +3669,575 @@ function createPlugin(CoreInput, obsidianInput) {
       pilule.appendChild(separateur);
       pilule.appendChild(fermer);
       utilitaire.appendChild(pilule);
-      dock.appendChild(utilitaire);
-      const barre = h("div", "cm-dock-actions");
-      for (const action of actions) barre.appendChild(action);
-      dock.appendChild(barre);
-      shell.appendChild(dock);
-      return dock;
-    }
+      shell.appendChild(utilitaire);
 
-    renderGrid(shell) {
-      const filtered = this.filteredCards();
-      const counts = counters(filtered);
-      const all = counters(this.cards);
-      this.renderHeader(
-        shell,
-        "Cartes",
-        counts.total + " sur " + all.total + " cartes · " +
-          counts.questions + " question" + (counts.questions > 1 ? "s" : "") + " ouverte" +
-          (counts.questions > 1 ? "s" : "")
-      );
+      if (this.panneauFiltres && this.onglet !== "revision") {
+        shell.appendChild(this.renderPanneauFiltres());
+      }
 
-      const toolbar = h("div", "cm-toolbar");
-      const search = h("input", "cm-search");
-      search.type = "search";
-      search.placeholder = "Rechercher un titre ou un id";
-      search.value = this.filters.search;
-      search.setAttribute("aria-label", "Recherche par titre ou id");
-      search.addEventListener("input", () => {
-        this.filters.search = search.value;
-        this.renderGridBody();
-        this.majSousTitreGrille();
-      });
-      toolbar.appendChild(search);
-
-      const filterRow = h("div", "cm-filters");
-      for (const field of FILTER_FIELDS) {
-        const select = h("select", "cm-filter");
-        select.setAttribute("aria-label", field.label);
-        const sansCeFiltre = Object.assign({}, this.filters, { [field.key]: "" });
-        const totalSans = applyFilters(this.cards, sansCeFiltre).length;
-        const empty = h("option", "", field.label + " : tous (" + totalSans + ")");
-        empty.value = "";
-        select.appendChild(empty);
-        const comptes = filterOptionCounts(this.cards, this.filters, field.key);
-        for (const value of filterOptions(this.cards, field.key)) {
-          const option = h("option", "", value + " (" + comptes[value] + ")");
-          option.value = value;
-          option.selected = this.filters[field.key] === value;
-          select.appendChild(option);
+      const nav = h("nav", "cm-dock-onglets");
+      nav.setAttribute("aria-label", "Vues Card Maker");
+      for (const onglet of ONGLETS) {
+        const btn = h("button", "cm-onglet" + (this.onglet === onglet.key ? " cm-onglet-actif" : ""));
+        btn.type = "button";
+        btn.setAttribute("aria-pressed", this.onglet === onglet.key ? "true" : "false");
+        const icone = h("span", "cm-onglet-icone");
+        icone.innerHTML = IconesPartagees.svg(onglet.icon, 20);
+        btn.appendChild(icone);
+        btn.appendChild(h("span", "cm-onglet-label", onglet.label));
+        if (onglet.key === "revision" && counts.aReviser > 0) {
+          btn.appendChild(h("span", "cm-badge-compteur cm-badge-revision",
+            String(counts.aReviser)));
         }
-        select.addEventListener("change", () => {
-          this.filters[field.key] = select.value;
-          this.render();
-        });
-        filterRow.appendChild(select);
+        if (onglet.key === "cartes" && famillesActives > 0) {
+          btn.appendChild(h("span", "cm-badge-compteur", String(filtrees)));
+        }
+        btn.addEventListener("click", () => this.changerOnglet(onglet.key));
+        nav.appendChild(btn);
       }
-      const questionSelect = h("select", "cm-filter");
-      questionSelect.setAttribute("aria-label", "Questions ouvertes");
-      const comptesQuestions = questionOptionCounts(this.cards, this.filters);
-      const totalQuestions = applyFilters(
-        this.cards, Object.assign({}, this.filters, { questions: "" })).length;
-      for (const [value, label] of [
-        ["", "Questions : toutes (" + totalQuestions + ")"],
-        ["avec", "Avec questions ouvertes (" + comptesQuestions.avec + ")"],
-        ["sans", "Sans question ouverte (" + comptesQuestions.sans + ")"],
-      ]) {
-        const option = h("option", "", label);
-        option.value = value;
-        option.selected = this.filters.questions === value;
-        questionSelect.appendChild(option);
-      }
-      questionSelect.addEventListener("change", () => {
-        this.filters.questions = questionSelect.value;
-        this.render();
+      shell.appendChild(nav);
+    }
+
+    changerOnglet(key) {
+      this.scrollParOnglet[this.onglet] = this.contentEl.scrollTop;
+      this.onglet = key;
+      this.panneauFiltres = false;
+      if (this.chromeInterface) this.chromeInterface.show();
+      this.render();
+      const scroll = this.scrollParOnglet[key] || 0;
+      if (this.chromeInterface) this.chromeInterface.ignoreScroll(400);
+      this.contentEl.scrollTop = scroll;
+    }
+
+    // -- Panneau filtres : chips multi-choix, compte resultant par
+    // essai, recherche en tete, rechargement et export ici.
+    renderPanneauFiltres() {
+      const panneau = h("section", "cm-panneau-filtres");
+      panneau.setAttribute("aria-label", "Filtres");
+      const tete = h("div", "cm-panneau-tete");
+      const rechercheWrap = h("div", "cm-recherche");
+      const iconeRecherche = h("span", "cm-recherche-icone");
+      iconeRecherche.innerHTML = IconesPartagees.svg("recherche", 18);
+      rechercheWrap.appendChild(iconeRecherche);
+      const recherche = h("input", "cm-recherche-input");
+      recherche.type = "search";
+      recherche.placeholder = "Nom, id, texte, tag, questions";
+      recherche.value = this.filters.search;
+      recherche.setAttribute("aria-label", "Recherche");
+      recherche.addEventListener("input", () => {
+        this.filters.search = recherche.value;
+        this.majPanneauEtListe();
       });
-      filterRow.appendChild(questionSelect);
-      toolbar.appendChild(filterRow);
-      shell.appendChild(toolbar);
+      rechercheWrap.appendChild(recherche);
+      tete.appendChild(rechercheWrap);
+      const fermer = button("cm-btn-rond cm-btn-ghost", "", () => {
+        this.panneauFiltres = false;
+        this.render();
+      }, "x");
+      fermer.setAttribute("aria-label", "Fermer les filtres");
+      tete.appendChild(fermer);
+      panneau.appendChild(tete);
 
-      const body = h("div", "cm-grid-body");
-      body.id = "cm-grid-body";
-      shell.appendChild(body);
-      this.fillGridBody(body);
+      const corps = h("div", "cm-panneau-corps");
+      corps.id = "cm-panneau-corps";
+      panneau.appendChild(corps);
+      this.remplirPanneauCorps(corps);
 
-      this.renderDock(shell, [
-        button("", "Réinitialiser les filtres", () => {
-          this.filters = emptyFilters();
-          this.render();
-        }, "filter"),
-        button("cm-btn-primary", "Exporter la planche", () => {
-          this.plugin.exportSheet(this.filteredCards());
-        }, "export"),
-      ]);
+      const pied = h("div", "cm-panneau-pied");
+      pied.appendChild(button("cm-btn-panneau", "Réinitialiser", () => {
+        this.filters = emptyFilters();
+        this.render();
+      }, "reinitialiser"));
+      pied.appendChild(button("cm-btn-panneau", "Recharger", () => {
+        this.panneauFiltres = false;
+        this.reload(true);
+      }, "recharger"));
+      pied.appendChild(button("cm-btn-panneau", "Planche HTML", () => {
+        this.plugin.exportSheet(this.filteredCards());
+      }, "exporter"));
+      panneau.appendChild(pied);
+      return panneau;
+    }
 
-      if (this.gridScroll) {
-        requestAnimationFrame(() => {
-          this.contentEl.scrollTop = this.gridScroll;
+    remplirPanneauCorps(corps) {
+      corps.innerHTML = "";
+      const filtrees = applyFilters(this.cards, this.filters).length;
+      corps.appendChild(h("div", "cm-panneau-compte",
+        filtrees + " sur " + this.cards.length + " cartes"));
+
+      const triSection = h("div", "cm-famille");
+      triSection.appendChild(h("div", "cm-famille-label", "Tri des cartes"));
+      const triChips = h("div", "cm-chips");
+      for (const tri of TRIS) {
+        const chip = h("button", "cm-chip" + (this.filters.tri === tri.value ? " cm-chip-actif" : ""));
+        chip.type = "button";
+        chip.textContent = tri.label;
+        chip.setAttribute("aria-pressed", this.filters.tri === tri.value ? "true" : "false");
+        chip.addEventListener("click", () => {
+          this.filters.tri = tri.value;
+          this.majPanneauEtListe();
         });
+        triChips.appendChild(chip);
+      }
+      triSection.appendChild(triChips);
+      corps.appendChild(triSection);
+
+      for (const famille of FAMILLES_FILTRES) {
+        const section = h("div", "cm-famille");
+        section.appendChild(h("div", "cm-famille-label", famille.label));
+        const chips = h("div", "cm-chips");
+        const comptes = filterOptionCounts(this.cards, this.filters, famille.key);
+        for (const valeur of filterOptions(this.cards, famille.key)) {
+          const actif = (this.filters[famille.key] || []).includes(valeur);
+          const compte = comptes[valeur];
+          const chip = h("button", "cm-chip" + (actif ? " cm-chip-actif" : "") +
+            (compte === 0 && !actif ? " cm-chip-zero" : ""));
+          chip.type = "button";
+          chip.setAttribute("aria-pressed", actif ? "true" : "false");
+          const label = (famille.labels && famille.labels[valeur]) || valeur;
+          chip.appendChild(h("span", "cm-chip-label", label));
+          chip.appendChild(h("span", "cm-chip-compte", String(compte)));
+          chip.addEventListener("click", () => {
+            const tri = this.filters.tri;
+            this.filters = moteurFiltres.toggle(this.filters, famille.key, valeur);
+            this.filters.tri = tri;
+            this.majPanneauEtListe();
+          });
+          chips.appendChild(chip);
+        }
+        section.appendChild(chips);
+        corps.appendChild(section);
       }
     }
 
-    majSousTitreGrille() {
-      const sub = this.contentEl.querySelector("#cm-header-subtitle");
-      if (!sub) return;
-      const counts = counters(this.filteredCards());
-      const all = counters(this.cards);
-      sub.textContent =
-        counts.total + " sur " + all.total + " cartes · " +
-        counts.questions + " question" + (counts.questions > 1 ? "s" : "") +
-        " ouverte" + (counts.questions > 1 ? "s" : "");
+    // Le panneau reste ouvert et garde son scroll pendant qu'on
+    // bascule des chips, la liste derriere se recalcule.
+    majPanneauEtListe() {
+      const scrollPanneau = this.contentEl.querySelector(".cm-panneau-corps");
+      const position = scrollPanneau ? scrollPanneau.scrollTop : 0;
+      const recherche = this.contentEl.querySelector(".cm-recherche-input");
+      const focusRecherche = recherche && this.contentEl.ownerDocument.activeElement === recherche;
+      const selection = focusRecherche ? recherche.selectionStart : null;
+      const scrollListe = this.contentEl.scrollTop;
+      this.render();
+      const nouveauCorps = this.contentEl.querySelector(".cm-panneau-corps");
+      if (nouveauCorps) nouveauCorps.scrollTop = position;
+      if (this.chromeInterface) this.chromeInterface.ignoreScroll(400);
+      this.contentEl.scrollTop = scrollListe;
+      if (focusRecherche) {
+        const nouvelle = this.contentEl.querySelector(".cm-recherche-input");
+        if (nouvelle) {
+          nouvelle.focus();
+          if (selection !== null && nouvelle.setSelectionRange) {
+            try { nouvelle.setSelectionRange(selection, selection); } catch (e) { /* type search. */ }
+          }
+        }
+      }
     }
 
-    renderGridBody() {
-      const body = this.contentEl.querySelector("#cm-grid-body");
-      if (body) this.fillGridBody(body);
+    poserFiltreEtAllerCartes(key, valeur) {
+      this.filters[key] = [String(valeur)];
+      this.changerOnglet("cartes");
     }
 
-    fillGridBody(body) {
-      body.innerHTML = "";
-      const filtered = this.filteredCards();
+    // -- Vue Revision : file a_reviser puis questions, sans doublon.
+    renderRevision(shell) {
+      const counts = counters(this.cards);
+      const file = fileRevision(this.cards);
+      this.entete(shell, "Révision",
+        counts.aReviser + " sur " + counts.total + " à réviser · " +
+        counts.questions + " questions sur " + counts.avecQuestions + " cartes");
+      const body = h("div", "cm-liste");
       if (this.cards.length === 0) {
-        body.appendChild(
-          h(
-            "div",
-            "cm-empty",
-            "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
-              " ». Vérifiez le dossier dans les réglages."
-          )
-        );
-        return;
+        body.appendChild(h("div", "cm-empty",
+          "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
+          " ». Vérifiez le dossier dans les réglages."));
+      } else if (file.length === 0) {
+        body.appendChild(h("div", "cm-empty",
+          "Rien à réviser : aucune carte à réviser, aucune question ouverte."));
       }
-      if (filtered.length === 0) {
+      file.forEach((card, index) => {
+        const row = h("button", "cm-rangee" +
+          (card.path === this.surlignePath ? " cm-rangee-surlignee" : ""));
+        row.type = "button";
+        row.dataset.path = card.path;
+        const texte = h("span", "cm-rangee-texte");
+        texte.appendChild(h("span", "cm-rangee-id", card.id || card.path));
+        texte.appendChild(h("span", "cm-rangee-titre", card.nom || card.titre || ""));
+        const meta = h("span", "cm-rangee-meta",
+          [card.set, card.age !== "" && card.age != null ? "âge " + card.age : null]
+            .filter(Boolean).join(" · "));
+        texte.appendChild(meta);
+        row.appendChild(texte);
+        const pastilles = h("span", "cm-rangee-pastilles");
+        pastilles.appendChild(pastilleStatut(card.statut));
+        const questions = pastilleQuestions(card);
+        if (questions) pastilles.appendChild(questions);
+        pastilles.appendChild(h("span", "cm-rangee-position",
+          (index + 1) + " sur " + file.length));
+        row.appendChild(pastilles);
+        row.addEventListener("click", () =>
+          this.ouvrirFiche(card.path, { type: "file", liste: file.map((c) => c.path) }));
+        body.appendChild(row);
+      });
+      shell.appendChild(body);
+    }
+
+    // -- Vue Cartes : grille 2 colonnes, emplacement face uniforme,
+    // rendu paresseux, legende complete, au plus 2 pastilles.
+    renderCartes(shell) {
+      const filtrees = this.filteredCards();
+      this.entete(shell, "Cartes",
+        filtrees.length + " sur " + this.cards.length + " cartes");
+      const body = h("div", "cm-liste");
+      if (this.cards.length === 0) {
+        body.appendChild(h("div", "cm-empty",
+          "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
+          " ». Vérifiez le dossier dans les réglages."));
+      } else if (filtrees.length === 0) {
         body.appendChild(h("div", "cm-empty", "Aucune carte ne correspond aux filtres."));
-        return;
       }
       const grid = h("div", "cm-grid");
-      for (const card of filtered) {
-        const item = h("div", "cm-grid-item");
-        item.setAttribute("role", "button");
-        item.tabIndex = 0;
-        item.setAttribute("aria-label", "Ouvrir " + (card.titre || card.id || card.path));
-        item.appendChild(this.renderFace(card));
-        // Legende hors face : id, titre, compteur de questions.
-        const caption = h("div", "cm-caption");
-        caption.appendChild(
-          h("span", "cm-caption-main", [card.id, card.titre].filter(Boolean).join(" · ") || card.path)
-        );
-        if (card.questionsOuvertes.length > 0) {
-          caption.appendChild(
-            h("span", "cm-badge", card.questionsOuvertes.length + " question" +
-              (card.questionsOuvertes.length > 1 ? "s" : ""))
-          );
-        }
+      const win = this.contentEl.ownerDocument.defaultView;
+      const observateur = win && typeof win.IntersectionObserver === "function"
+        ? new win.IntersectionObserver((entrees) => {
+            for (const entree of entrees) {
+              if (!entree.isIntersecting) continue;
+              const slot = entree.target;
+              observateur.unobserve(slot);
+              const card = this.cards.find((c) => c.path === slot.dataset.path);
+              if (card && !slot.dataset.rendu) {
+                slot.dataset.rendu = "1";
+                slot.innerHTML = "";
+                slot.appendChild(this.renderFace(card));
+              }
+            }
+          }, { root: this.contentEl, rootMargin: "600px" })
+        : null;
+      this.observateurFaces = observateur;
+      for (const card of filtrees) {
+        const item = h("button", "cm-grid-item" +
+          (card.path === this.surlignePath ? " cm-rangee-surlignee" : ""));
+        item.type = "button";
+        item.dataset.path = card.path;
+        item.setAttribute("aria-label", "Ouvrir " + (card.nom || card.id || card.path));
+        const slot = h("span", "cm-face-slot");
+        slot.dataset.path = card.path;
+        slot.appendChild(h("span", "cm-face-placeholder", card.id || ""));
+        item.appendChild(slot);
+        const caption = h("span", "cm-caption");
+        caption.appendChild(h("span", "cm-caption-id", card.id || ""));
+        caption.appendChild(h("span", "cm-caption-titre", card.nom || card.titre || ""));
+        const pastilles = h("span", "cm-caption-pastilles");
+        pastilles.appendChild(pastilleStatut(card.statut));
+        const questions = pastilleQuestions(card);
+        if (questions) pastilles.appendChild(questions);
+        caption.appendChild(pastilles);
         item.appendChild(caption);
-        const open = () => this.openDetail(card.path);
-        item.addEventListener("click", open);
-        item.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            open();
-          }
-        });
+        item.addEventListener("click", () =>
+          this.ouvrirFiche(card.path, { type: "filtre", liste: filtrees.map((c) => c.path) }));
         grid.appendChild(item);
+        if (observateur) observateur.observe(slot);
+        else {
+          slot.dataset.rendu = "1";
+          slot.innerHTML = "";
+          slot.appendChild(this.renderFace(card));
+        }
       }
       body.appendChild(grid);
-    }
-
-    openDetail(path) {
-      this.gridScroll = this.contentEl.scrollTop;
-      this.selectedPath = path;
-      this.editing = true; // Formulaire d'abord, seule methode.
-      this.focusField = null;
-      this.render();
-      this.contentEl.scrollTop = 0;
-    }
-
-    backToGrid() {
-      this.selectedPath = null;
-      this.editing = false;
-      this.pendingApproval = false;
-      this.render(); // filtres et position de grille restaures dans renderGrid
-    }
-
-    openEdit(field) {
-      this.editing = true;
-      this.focusField = field || null;
-      this.render();
-      if (field) {
-        requestAnimationFrame(() => {
-          const input = this.contentEl.querySelector('[data-field="' + field + '"]');
-          if (input) {
-            input.scrollIntoView({ block: "center" });
-            input.focus();
-          }
-        });
-      }
-    }
-
-    renderDetail(shell, card) {
-      const counts = counters([card]);
-      this.renderHeader(
-        shell,
-        card.titre || card.id || "Carte",
-        [card.id, card.statut].filter(Boolean).join(" · ") +
-          (counts.questions ? " · " + counts.questions + " question(s) ouverte(s)" : "")
-      );
-
-      const body = h("div", "cm-detail-body");
       shell.appendChild(body);
+    }
 
-      if (!this.plugin.settings.writeEnabled) {
-        body.appendChild(
-          h(
-            "div",
-            "cm-banner",
-            "Écriture désactivée dans les réglages. Le brouillon et le diff restent " +
-              "possibles, rien ne sera écrit tant qu'elle n'est pas activée."
-          )
-        );
+    // -- Vue Sets : progression et repartition par set derive.
+    renderSets(shell) {
+      const sets = setsResume(this.cards);
+      this.entete(shell, "Sets", sets.length + " sets · " + this.cards.length + " cartes");
+      const body = h("div", "cm-liste");
+      if (!sets.length) body.appendChild(h("div", "cm-empty", "Aucun set dans les cartes lues."));
+      for (const set of sets) {
+        const carte = h("button", "cm-set-carte");
+        carte.type = "button";
+        const tete = h("span", "cm-set-tete");
+        tete.appendChild(h("span", "cm-set-nom", set.nom));
+        tete.appendChild(h("span", "cm-set-compte",
+          set.approuvees + " sur " + set.total + " approuvées"));
+        carte.appendChild(tete);
+        const barre = h("span", "cm-barre");
+        const remplissage = h("span", "cm-barre-remplissage cm-barre-verte");
+        remplissage.style.width = (set.total ? Math.round(100 * set.approuvees / set.total) : 0) + "%";
+        barre.appendChild(remplissage);
+        carte.appendChild(barre);
+        const formes = Object.entries(set.formes)
+          .sort((a, b) => Object.keys(FORMES_LABELS).indexOf(a[0]) -
+            Object.keys(FORMES_LABELS).indexOf(b[0]))
+          .map(([forme, n]) => (FORMES_LABELS[forme] || forme) + " " + n)
+          .join(" · ");
+        carte.appendChild(h("span", "cm-set-meta",
+          formes + (set.questions ? " · " + set.questions + " questions" : "") +
+          (set.aReviser ? " · " + set.aReviser + " à réviser" : "")));
+        carte.addEventListener("click", () => this.poserFiltreEtAllerCartes("set", set.nom));
+        body.appendChild(carte);
       }
+      shell.appendChild(body);
+    }
 
-      body.appendChild(this.renderFace(card));
+    // -- Vue Apercu : compteurs drill-down selon les filtres actifs.
+    renderApercu(shell) {
+      const filtrees = applyFilters(this.cards, this.filters);
+      this.entete(shell, "Aperçu",
+        filtrees.length + " sur " + this.cards.length + " cartes selon les filtres");
+      const body = h("div", "cm-liste");
+      const agregats = agregations(filtrees);
+      const sections = [
+        ["statut", "Statut"], ["forme", "Forme"], ["age", "Âge"],
+        ["chantier", "Chantier"], ["caracteristique", "Caractéristique"],
+        ["questions", "Questions"],
+      ];
+      for (const [key, label] of sections) {
+        const famille = FAMILLES_FILTRES.find((f) => f.key === key);
+        const section = h("section", "cm-apercu-section");
+        section.appendChild(h("h3", "cm-section-title", label));
+        for (const ligne of agregats[key]) {
+          const row = h("button", "cm-apercu-rangee");
+          row.type = "button";
+          const nom = (famille.labels && famille.labels[ligne.valeur]) || ligne.valeur;
+          row.appendChild(h("span", "cm-apercu-nom", nom));
+          const barre = h("span", "cm-barre cm-apercu-barre");
+          const remplissage = h("span", "cm-barre-remplissage cm-barre-orange");
+          const proportion = ligne.denominateur
+            ? Math.min(100, Math.round(100 * ligne.compte / ligne.denominateur)) : 0;
+          remplissage.style.width = proportion + "%";
+          barre.appendChild(remplissage);
+          row.appendChild(barre);
+          row.appendChild(h("span", "cm-apercu-compte",
+            ligne.compte + " sur " + ligne.denominateur));
+          row.addEventListener("click", () => this.poserFiltreEtAllerCartes(key, ligne.valeur));
+          section.appendChild(row);
+        }
+        body.appendChild(section);
+      }
+      shell.appendChild(body);
+    }
 
-      // Metadonnees et questions : toujours hors face.
+    // -- Fiche fixe : feuille pleine hauteur, segmenté toujours
+    // visible, dock retire, barre d'actions au pouce.
+    ouvrirFiche(path, contexte) {
+      this.scrollParOnglet[this.onglet] = this.contentEl.scrollTop;
+      this.selectedPath = path;
+      this.contexte = contexte || { type: "filtre", liste: [path] };
+      this.segment = "face";
+      this.editing = false;
+      this.brouillon = {};
+      this.panneauFiltres = false;
+      this.render();
+    }
+
+    fermerFiche() {
+      const path = this.selectedPath;
+      this.selectedPath = null;
+      this.segment = "face";
+      this.editing = false;
+      this.brouillon = {};
+      this.surlignePath = path;
+      this.render();
+      const scroll = this.scrollParOnglet[this.onglet] || 0;
+      if (this.chromeInterface) {
+        this.chromeInterface.show();
+        this.chromeInterface.ignoreScroll(400);
+      }
+      this.contentEl.scrollTop = scroll;
+      const win = this.contentEl.ownerDocument.defaultView;
+      if (win) {
+        win.setTimeout(() => {
+          if (this.surlignePath === path) {
+            this.surlignePath = null;
+            const element = this.contentEl.querySelector(
+              '[data-path="' + path + '"]');
+            if (element) element.classList.remove("cm-rangee-surlignee");
+          }
+        }, 1600);
+      }
+    }
+
+    positionFiche() {
+      if (!this.contexte || !this.contexte.liste.length) return null;
+      const index = this.contexte.liste.indexOf(this.selectedPath);
+      if (index === -1) return null;
+      return { index, total: this.contexte.liste.length };
+    }
+
+    allerCarteRelative(delta) {
+      const position = this.positionFiche();
+      if (!position) return;
+      const cible = position.index + delta;
+      if (cible < 0 || cible >= position.total) return;
+      this.selectedPath = this.contexte.liste[cible];
+      this.segment = "face";
+      this.editing = false;
+      this.brouillon = {};
+      this.render();
+      const scrollFiche = this.contentEl.querySelector(".cm-fiche-scroll");
+      if (scrollFiche) scrollFiche.scrollTop = 0;
+    }
+
+    renderFiche(shell, card) {
+      const fiche = h("section", "cm-fiche");
+      fiche.setAttribute("aria-label", "Fiche " + (card.nom || card.id || ""));
+
+      const tete = h("header", "cm-fiche-tete");
+      const titres = h("div", "cm-fiche-titres");
+      titres.appendChild(h("div", "cm-fiche-id", card.id || card.path));
+      titres.appendChild(h("div", "cm-fiche-titre", card.nom || card.titre || ""));
+      tete.appendChild(titres);
+      tete.appendChild(pastilleStatut(card.statut));
+      const fermer = button("cm-btn-rond cm-btn-ghost cm-fiche-x", "",
+        () => this.fermerFiche(), "x");
+      fermer.setAttribute("aria-label", "Retour à la liste");
+      tete.appendChild(fermer);
+      fiche.appendChild(tete);
+
+      const segmente = h("div", "cm-segmente");
+      segmente.setAttribute("role", "tablist");
+      for (const segment of [
+        { key: "face", label: "Face" },
+        { key: "modifier", label: "Modifier" },
+        { key: "questions", label: "Questions" },
+      ]) {
+        const btn = h("button", "cm-segment" +
+          (this.segment === segment.key ? " cm-segment-actif" : ""));
+        btn.type = "button";
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", this.segment === segment.key ? "true" : "false");
+        btn.appendChild(h("span", "", segment.label));
+        if (segment.key === "questions" && card.questionsOuvertes.length > 0) {
+          btn.appendChild(h("span", "cm-badge-compteur",
+            String(card.questionsOuvertes.length)));
+        }
+        btn.addEventListener("click", () => {
+          this.capturerBrouillon();
+          this.segment = segment.key;
+          this.editing = segment.key === "modifier";
+          this.render();
+        });
+        segmente.appendChild(btn);
+      }
+      fiche.appendChild(segmente);
+
+      const scroll = h("div", "cm-fiche-scroll");
+      if (!this.plugin.settings.writeEnabled) {
+        scroll.appendChild(h("div", "cm-banner",
+          "Écriture désactivée dans les réglages. Le brouillon et le diff restent " +
+          "possibles, rien ne sera écrit tant qu'elle n'est pas activée."));
+      }
+      if (this.segment === "face") this.renderSegmentFace(scroll, card);
+      else if (this.segment === "modifier") scroll.appendChild(this.renderForm(card));
+      else this.renderSegmentQuestions(scroll, card);
+      fiche.appendChild(scroll);
+
+      fiche.appendChild(this.renderBarreActions(card));
+      shell.appendChild(fiche);
+    }
+
+    renderSegmentFace(scroll, card) {
+      scroll.appendChild(this.renderFace(card));
       const meta = h("dl", "cm-meta");
-      const rows = [
-        ["Statut", card.statut],
+      const ouiNon = (valeur) => valeur === undefined ? "" : valeur ? "oui" : "non";
+      const lignes = [
+        ["Statut", STATUT_LABELS[card.statut] || card.statut],
         ["Set", card.set],
-        ["Forme", card.forme],
-        ["Chantier", card.chantier],
-        ["Âge", card.age],
+        ["Forme", FORMES_LABELS[card.forme] || card.forme],
+        ["Âge", card.age !== "" && card.age != null ? String(card.age) : ""],
+        ["Chantiers", chantiersDerives(card).join(", ")],
+        ["Caractéristique", caracteristiques(card).join(", ")],
         ["Points d'action", asText(card.points_action)],
         ["Coût", asText(card.cout)],
-        ["Tag", asText(card.tag)],
         ["Déblocage", card.deblocage],
-        ["Choix de chantier", card.choix_chantier.map(asText).join(", ")],
+        ["Choix de chantier", asArray(card.choix_chantier).map(asText).join(", ")],
+        ["Chemin de projet", asArray(card.projet_chemin).map(asText).join(", ")],
+        ["Type de département", asText(card.departement_type)],
+        ["Intérêts", asArray(card.interets).map(asText).join(", ")],
+        ["Traits", asArray(card.traits).map(asText).join(", ")],
+        ["Passif", asText(card.passif)],
+        ["Ovales", asText(card.ovales)],
+        ["Persistant", ouiNon(card.persistant)],
+        ["Obligatoire", ouiNon(card.obligatoire)],
+        ["Badge creux", ouiNon(card.badge_creux)],
+        ["Déblocage dans la boîte", ouiNon(card.deblocage_dans_boite)],
+        ["Nombre de base", asText(card.nombre_base)],
+        ["Déclencheuse", asText(card.declencheuse)],
         ["Fichier", card.path],
       ];
-      for (const [label, value] of rows) {
-        if (!value) continue;
+      for (const [label, valeur] of lignes) {
+        if (!valeur) continue;
         meta.appendChild(h("dt", "", label));
-        meta.appendChild(h("dd", "", value));
+        meta.appendChild(h("dd", "", valeur));
       }
-      body.appendChild(meta);
-
-      if (card.questionsOuvertes.length > 0) {
-        const box = h("section", "cm-questions");
-        box.appendChild(h("h3", "cm-section-title", "Questions ouvertes"));
-        const list = h("ul", "cm-question-list");
-        for (const question of card.questionsOuvertes) {
-          const item = h("li", "");
-          item.appendChild(h("span", "", question.texte));
-          if (question.attribution) {
-            item.appendChild(h("span", "cm-attribution", " (" + question.attribution + ")"));
-          }
-          list.appendChild(item);
-        }
-        box.appendChild(list);
-        body.appendChild(box);
-      }
-
-      if (this.editing) body.appendChild(this.renderForm(card));
-
-      const approved = /approuv|approved/i.test(card.statut || "");
-      const actions = [button("", "Grille", () => this.backToGrid(), "back")];
-      if (this.editing) {
-        actions.push(
-          button("", "Annuler", () => {
-            this.editing = false;
-            this.render();
-          })
-        );
-        actions.push(
-          button("cm-btn-primary", "Voir le diff", () => this.submitForm(card), "check")
-        );
-      } else {
-        actions.push(button("", "Modifier", () => this.openEdit(null), "edit"));
-        const approve = button(
-          "cm-btn-primary",
-          approved ? "Déjà approuvée" : "Approuver",
-          () => {
-            if (approved) return;
-            this.pendingApproval = true;
-            this.render();
-          },
-          "check"
-        );
-        approve.disabled = approved;
-        actions.push(approve);
-      }
-      this.renderDock(shell, actions);
+      scroll.appendChild(meta);
     }
 
+    renderSegmentQuestions(scroll, card) {
+      if (!card.questionsOuvertes.length) {
+        scroll.appendChild(h("div", "cm-empty", "Aucune question ouverte sur cette carte."));
+        return;
+      }
+      const liste = h("ul", "cm-question-list");
+      for (const question of card.questionsOuvertes) {
+        const item = h("li", "cm-question-item");
+        item.appendChild(h("span", "cm-question-texte", question.texte));
+        if (question.attribution) {
+          item.appendChild(h("span", "cm-attribution", question.attribution));
+        }
+        liste.appendChild(item);
+      }
+      scroll.appendChild(liste);
+      scroll.appendChild(h("p", "cm-dialog-text",
+        "Répondre se fait dans Modifier, avec attribution explicite."));
+    }
+
+    renderBarreActions(card) {
+      const barre = h("div", "cm-barre-actions");
+      const position = this.positionFiche();
+      const precedente = button("cm-btn-nav", "", () => this.allerCarteRelative(-1), "precedent");
+      precedente.setAttribute("aria-label", "Carte précédente");
+      precedente.disabled = !position || position.index === 0;
+      barre.appendChild(precedente);
+
+      if (this.segment === "modifier") {
+        barre.appendChild(button("cm-btn-action cm-btn-diff", "Voir le diff",
+          () => this.submitForm(card), "check"));
+      } else if (card.statut === "a_reviser") {
+        barre.appendChild(button("cm-btn-action cm-btn-approuver", "Approuver",
+          () => this.proposerStatut(card, "approuvee"), "check"));
+      } else if (card.statut === "approuvee") {
+        barre.appendChild(button("cm-btn-action cm-btn-a-reviser", "À réviser",
+          () => this.proposerStatut(card, "a_reviser"), "revision"));
+      } else {
+        const neutre = button("cm-btn-action", STATUT_LABELS[card.statut] || "Statut",
+          () => {}, "check");
+        neutre.disabled = true;
+        barre.appendChild(neutre);
+      }
+
+      const suivante = button("cm-btn-nav", "", () => this.allerCarteRelative(1), "suivant");
+      suivante.setAttribute("aria-label", "Carte suivante");
+      suivante.disabled = !position || position.index >= position.total - 1;
+      barre.appendChild(suivante);
+
+      if (position) {
+        barre.appendChild(h("span", "cm-position",
+          (position.index + 1) + " sur " + position.total));
+      }
+      return barre;
+    }
+
+    proposerStatut(card, statut) {
+      const label = statut === "approuvee"
+        ? "Approbation de " + (card.nom || card.id || card.path)
+        : "Retour à réviser de " + (card.nom || card.id || card.path);
+      this.proposeWrite(card, { statut }, label, statut === "approuvee");
+    }
+
+    // -- Formulaire Modifier : champs selon la forme seulement.
     fieldRow(label, input) {
       const row = h("label", "cm-field");
       row.appendChild(h("span", "cm-field-label", label));
@@ -3219,62 +4245,162 @@ function createPlugin(CoreInput, obsidianInput) {
       return row;
     }
 
-    textInput(field, value, type) {
+    champTexte(field, valeur, type) {
       const input = h("input", "cm-input");
       input.type = type || "text";
-      input.value = value === null || value === undefined ? "" : String(value);
+      const brouillon = this.brouillon[field];
+      input.value = brouillon !== undefined ? brouillon
+        : valeur === null || valeur === undefined ? "" : String(valeur);
       input.dataset.field = field;
+      input.addEventListener("input", () => { this.brouillon[field] = input.value; });
       return input;
     }
 
-    textArea(field, value, rows) {
+    champZone(field, valeur, rows) {
       const input = h("textarea", "cm-textarea");
-      input.value = value || "";
+      const brouillon = this.brouillon[field];
+      input.value = brouillon !== undefined ? brouillon : valeur || "";
       input.rows = rows || 4;
       input.dataset.field = field;
+      input.addEventListener("input", () => { this.brouillon[field] = input.value; });
       return input;
+    }
+
+    // Chips de formulaire, choix unique ou multiple, etat dans le
+    // brouillon pour survivre aux changements de segment.
+    champChips(field, options, valeurInitiale, multiple) {
+      const wrap = h("div", "cm-chips cm-chips-formulaire");
+      wrap.dataset.field = field;
+      const courant = this.brouillon[field] !== undefined
+        ? this.brouillon[field]
+        : multiple ? asArray(valeurInitiale).map(asText) : asText(valeurInitiale);
+      this.brouillon[field] = courant;
+      for (const option of options) {
+        const valeur = typeof option === "string" ? option : option.value;
+        const label = typeof option === "string" ? option : option.label;
+        const actif = multiple ? courant.includes(valeur) : courant === valeur;
+        const chip = h("button", "cm-chip" + (actif ? " cm-chip-actif" : "") +
+          (field === "statut" ? " cm-chip-statut-" + valeur : ""));
+        chip.type = "button";
+        chip.textContent = label;
+        chip.dataset.valeur = valeur;
+        chip.setAttribute("aria-pressed", actif ? "true" : "false");
+        chip.addEventListener("click", () => {
+          if (multiple) {
+            const liste = this.brouillon[field].slice();
+            const index = liste.indexOf(valeur);
+            if (index === -1) liste.push(valeur);
+            else liste.splice(index, 1);
+            // Ordre fixe du vocabulaire, pas ordre de toucher.
+            const ordre = options.map((o) => typeof o === "string" ? o : o.value);
+            liste.sort((a, b) => ordre.indexOf(a) - ordre.indexOf(b));
+            this.brouillon[field] = liste;
+          } else {
+            this.brouillon[field] = this.brouillon[field] === valeur && field === "age"
+              ? "" : valeur;
+          }
+          this.render();
+        });
+        wrap.appendChild(chip);
+      }
+      return wrap;
+    }
+
+    champBascule(field, label, valeurInitiale) {
+      const courant = this.brouillon[field] !== undefined
+        ? this.brouillon[field] : Boolean(valeurInitiale);
+      this.brouillon[field] = courant;
+      const row = h("button", "cm-bascule" + (courant ? " cm-bascule-active" : ""));
+      row.type = "button";
+      row.dataset.field = field;
+      row.setAttribute("aria-pressed", courant ? "true" : "false");
+      row.appendChild(h("span", "cm-bascule-label", label));
+      row.appendChild(h("span", "cm-bascule-etat", courant ? "oui" : "non"));
+      row.addEventListener("click", () => {
+        this.brouillon[field] = !this.brouillon[field];
+        this.render();
+      });
+      return row;
     }
 
     renderForm(card) {
       const form = h("form", "cm-form");
       form.addEventListener("submit", (event) => event.preventDefault());
-      form.appendChild(h("h3", "cm-section-title", "Modifier"));
+      const compagnie = ["evenement", "projet", "departement"].includes(card.forme);
 
-      form.appendChild(this.fieldRow("Titre", this.textInput("titre", card.titre)));
+      form.appendChild(this.fieldRow("Nom", this.champTexte("nom", card.nom || card.titre)));
+      form.appendChild(this.fieldRow("Statut",
+        this.champChips("statut", STATUTS, card.statut, false)));
+      form.appendChild(this.fieldRow("Âge",
+        this.champChips("age", ["1", "2", "3", "4"],
+          card.age === "" || card.age == null ? "" : String(card.age), false)));
+      form.appendChild(this.fieldRow("Déblocage",
+        this.champTexte("deblocage", card.deblocage)));
 
-      const statut = this.textInput("statut", card.statut);
-      statut.setAttribute("list", "cm-statuts");
-      const datalist = h("datalist");
-      datalist.id = "cm-statuts";
-      const suggestions = new Set(filterOptions(this.cards, "statut"));
-      suggestions.add("à réviser");
-      suggestions.add("approuvee");
-      for (const value of suggestions) {
-        const option = h("option");
-        option.value = value;
-        datalist.appendChild(option);
+      if (compagnie) {
+        form.appendChild(this.fieldRow("Points d'action",
+          this.champTexte("points_action", card.points_action, "number")));
+        if (card.forme !== "departement") {
+          form.appendChild(this.fieldRow("Choix de chantier",
+            this.champChips("choix_chantier", CHANTIERS, card.choix_chantier, true)));
+        }
+        form.appendChild(this.fieldRow("Caractéristique",
+          this.champChips("tag", CARACTERISTIQUES, caracteristiques(card), true)));
+        form.appendChild(this.champBascule("persistant", "Persistant", card.persistant));
+        form.appendChild(this.champBascule("obligatoire", "Obligatoire", card.obligatoire));
+        form.appendChild(this.champBascule("badge_creux", "Badge creux", card.badge_creux));
       }
-      form.appendChild(this.fieldRow("Statut", statut));
-      form.appendChild(datalist);
+      if (card.forme === "projet") {
+        form.appendChild(this.fieldRow("Chemin de projet, séparé par des virgules",
+          this.champTexte("projet_chemin",
+            asArray(card.projet_chemin).map(asText).join(", "))));
+      }
+      if (card.forme === "departement") {
+        form.appendChild(this.fieldRow("Type de département",
+          this.champChips("departement_type", CHANTIERS, card.departement_type, false)));
+        form.appendChild(this.champBascule("deblocage_dans_boite",
+          "Déblocage dans la boîte", card.deblocage_dans_boite));
+      }
+      if (card.forme === "employe") {
+        form.appendChild(this.fieldRow("Coût", this.champTexte("cout", card.cout, "number")));
+        form.appendChild(this.fieldRow("Intérêts",
+          this.champChips("interets", CHANTIERS, card.interets, true)));
+        form.appendChild(this.fieldRow("Traits, un par ligne",
+          this.champZone("traits", asArray(card.traits).map(asText).join("\n"), 3)));
+        form.appendChild(this.fieldRow("Passif",
+          this.champChips("passif", ["ap", "ep", "activer", "bureau"], card.passif, false)));
+        form.appendChild(this.fieldRow("Ovales",
+          this.champTexte("ovales", card.ovales, "number")));
+      }
+      if (card.forme === "type") {
+        const stats = card.stats_depart || {};
+        for (const caracteristique of CARACTERISTIQUES) {
+          form.appendChild(this.fieldRow("Stat de départ, " + caracteristique,
+            this.champTexte("stats_depart." + caracteristique,
+              stats[caracteristique], "number")));
+        }
+        const porte = card.porte || {};
+        form.appendChild(this.fieldRow("Porte, caractéristique",
+          this.champChips("porte.caracteristique", CARACTERISTIQUES,
+            porte.caracteristique, false)));
+        form.appendChild(this.fieldRow("Porte, minimum",
+          this.champTexte("porte.minimum", porte.minimum, "number")));
+        const piste = asArray(card.piste);
+        piste.forEach((etape, index) => {
+          form.appendChild(this.fieldRow("Piste " + (index + 1) + ", moment",
+            this.champTexte("piste." + index + ".moment", etape && etape.moment)));
+          form.appendChild(this.fieldRow("Piste " + (index + 1) + ", éclairs",
+            this.champTexte("piste." + index + ".eclairs",
+              etape && etape.eclairs, "number")));
+        });
+        form.appendChild(this.fieldRow("Nombre de base",
+          this.champTexte("nombre_base", card.nombre_base, "number")));
+        form.appendChild(this.fieldRow("Déclencheuse",
+          this.champTexte("declencheuse", card.declencheuse)));
+      }
 
-      const numbers = h("div", "cm-field-row");
-      numbers.appendChild(
-        this.fieldRow("Points d'action", this.textInput("points_action", card.points_action, "number"))
-      );
-      numbers.appendChild(this.fieldRow("Coût", this.textInput("cout", card.cout, "number")));
-      numbers.appendChild(this.fieldRow("Âge", this.textInput("age", card.age)));
-      form.appendChild(numbers);
-
-      form.appendChild(this.fieldRow("Tag", this.textInput("tag", asText(card.tag))));
-      form.appendChild(this.fieldRow("Déblocage", this.textInput("deblocage", card.deblocage)));
-      form.appendChild(
-        this.fieldRow(
-          "Choix de chantier (un par ligne)",
-          this.textArea("choix_chantier", card.choix_chantier.map(asText).join("\n"), 3)
-        )
-      );
-      form.appendChild(this.fieldRow("Texte", this.textArea("texte", card.texte, 6)));
-      form.appendChild(this.fieldRow("Saveur", this.textArea("saveur", card.saveur, 3)));
+      form.appendChild(this.fieldRow("Texte", this.champZone("texte", card.texte, 6)));
+      form.appendChild(this.fieldRow("Saveur", this.champZone("saveur", card.saveur, 3)));
 
       if (card.questionsOuvertes.length > 0) {
         const box = h("section", "cm-answer");
@@ -3287,69 +4413,155 @@ function createPlugin(CoreInput, obsidianInput) {
         for (const question of card.questionsOuvertes) {
           const option = h("option", "", question.texte);
           option.value = question.texte;
+          option.selected = this.brouillon.reponse_question === question.texte;
           select.appendChild(option);
         }
+        select.addEventListener("change", () => {
+          this.brouillon.reponse_question = select.value;
+        });
         box.appendChild(this.fieldRow("Question", select));
-        box.appendChild(this.fieldRow("Réponse", this.textArea("reponse_texte", "", 3)));
-        box.appendChild(
-          this.fieldRow(
-            "Attribution (nom explicite, ajoutée dans Décisions)",
-            this.textInput("reponse_attribution", "")
-          )
-        );
+        box.appendChild(this.fieldRow("Réponse", this.champZone("reponse_texte", "", 3)));
+        box.appendChild(this.fieldRow(
+          "Attribution explicite, ajoutée dans Décisions",
+          this.champTexte("reponse_attribution", "")));
         const closeRow = h("label", "cm-check");
         const closeBox = h("input");
         closeBox.type = "checkbox";
         closeBox.dataset.field = "reponse_fermer";
+        closeBox.checked = Boolean(this.brouillon.reponse_fermer);
+        closeBox.addEventListener("change", () => {
+          this.brouillon.reponse_fermer = closeBox.checked;
+        });
         closeRow.appendChild(closeBox);
-        closeRow.appendChild(
-          h("span", "", "Fermer cette question avec cette réponse (sinon elle reste ouverte)")
-        );
+        closeRow.appendChild(h("span", "",
+          "Fermer cette question avec cette réponse, sinon elle reste ouverte"));
         box.appendChild(closeRow);
         form.appendChild(box);
       }
       return form;
     }
 
-    readField(field) {
-      const input = this.contentEl.querySelector('[data-field="' + field + '"]');
-      return input ? input.value : undefined;
+    capturerBrouillon() {
+      for (const input of this.contentEl.querySelectorAll("[data-field]")) {
+        if (input.tagName === "INPUT" || input.tagName === "TEXTAREA" ||
+            input.tagName === "SELECT") {
+          this.brouillon[input.dataset.field] =
+            input.type === "checkbox" ? input.checked : input.value;
+        }
+      }
     }
 
     submitForm(card) {
+      this.capturerBrouillon();
+      const b = this.brouillon;
       const edits = {};
-      const compare = (field, current, transform) => {
-        const raw = this.readField(field);
-        if (raw === undefined) return;
-        const value = transform ? transform(raw) : raw.trim();
-        if (asText(value) !== asText(current)) edits[field] = value;
+      const texte = (field, actuel) => {
+        if (b[field] === undefined) return;
+        if (String(b[field]).trim() !== asText(actuel)) edits[field] = String(b[field]).trim();
       };
-      compare("titre", card.titre);
-      compare("statut", card.statut);
-      compare("points_action", card.points_action);
-      compare("cout", card.cout);
-      compare("age", card.age);
-      compare("tag", asText(card.tag));
-      compare("deblocage", card.deblocage);
-      compare("choix_chantier", card.choix_chantier.map(asText).join("\n"), (raw) =>
-        raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-      );
-      if (edits.choix_chantier &&
-          edits.choix_chantier.join("\n") === card.choix_chantier.map(asText).join("\n")) {
-        delete edits.choix_chantier;
+      const nombre = (field, actuel) => {
+        if (b[field] === undefined) return;
+        if (String(b[field]).trim() !== asText(actuel)) edits[field] = b[field];
+      };
+      const liste = (field, actuel) => {
+        if (b[field] === undefined) return;
+        const valeur = asArray(b[field]).map(asText).filter(Boolean);
+        if (valeur.join("\n") !== asArray(actuel).map(asText).join("\n")) edits[field] = valeur;
+      };
+      const bascule = (field, actuel) => {
+        if (b[field] === undefined) return;
+        if (Boolean(b[field]) !== Boolean(actuel)) edits[field] = Boolean(b[field]);
+      };
+
+      texte("nom", card.nom || card.titre);
+      if (b.statut !== undefined && b.statut !== card.statut) edits.statut = b.statut;
+      if (b.age !== undefined) {
+        const actuel = card.age === "" || card.age == null ? "" : String(card.age);
+        if (b.age !== actuel && b.age !== "") edits.age = b.age;
       }
-      const texte = this.readField("texte");
-      if (texte !== undefined && texte.trim() !== (card.texte || "").trim()) {
-        edits.texte = texte.trim();
+      texte("deblocage", card.deblocage);
+      nombre("points_action", card.points_action);
+      liste("choix_chantier", card.choix_chantier);
+      if (b.tag !== undefined) {
+        const valeur = asArray(b.tag).map(asText).filter(Boolean);
+        if (valeur.join("\n") !== caracteristiques(card).join("\n")) {
+          edits.tag = valeur.length === 1 ? valeur[0] : valeur;
+        }
       }
-      const saveur = this.readField("saveur");
-      if (saveur !== undefined && saveur.trim() !== (card.saveur || "").trim()) {
-        edits.saveur = saveur.trim();
+      bascule("persistant", card.persistant);
+      bascule("obligatoire", card.obligatoire);
+      bascule("badge_creux", card.badge_creux);
+      if (b.projet_chemin !== undefined) {
+        const valeur = String(b.projet_chemin).split(",")
+          .map((part) => part.trim()).filter(Boolean);
+        if (valeur.join("\n") !== asArray(card.projet_chemin).map(asText).join("\n")) {
+          edits.projet_chemin = valeur;
+        }
       }
-      const reponseTexte = asText(this.readField("reponse_texte"));
+      if (b.departement_type !== undefined &&
+          b.departement_type !== asText(card.departement_type)) {
+        edits.departement_type = b.departement_type;
+      }
+      bascule("deblocage_dans_boite", card.deblocage_dans_boite);
+      nombre("cout", card.cout);
+      liste("interets", card.interets);
+      if (b.traits !== undefined) {
+        const valeur = String(b.traits).split(/\r?\n/)
+          .map((part) => part.trim()).filter(Boolean);
+        if (valeur.join("\n") !== asArray(card.traits).map(asText).join("\n")) {
+          edits.traits = valeur;
+        }
+      }
+      if (b.passif !== undefined && b.passif !== asText(card.passif)) {
+        edits.passif = b.passif;
+      }
+      nombre("ovales", card.ovales);
+      const stats = {};
+      let statsChangees = false;
+      for (const caracteristique of CARACTERISTIQUES) {
+        const field = "stats_depart." + caracteristique;
+        if (b[field] === undefined) continue;
+        const actuel = card.stats_depart ? card.stats_depart[caracteristique] : undefined;
+        if (String(b[field]).trim() !== asText(actuel)) {
+          stats[caracteristique] = b[field];
+          statsChangees = true;
+        }
+      }
+      if (statsChangees) edits.stats_depart = stats;
+      const porteActuelle = card.porte || {};
+      if ((b["porte.caracteristique"] !== undefined &&
+           b["porte.caracteristique"] !== asText(porteActuelle.caracteristique)) ||
+          (b["porte.minimum"] !== undefined &&
+           String(b["porte.minimum"]).trim() !== asText(porteActuelle.minimum))) {
+        edits.porte = {
+          caracteristique: b["porte.caracteristique"],
+          minimum: b["porte.minimum"],
+        };
+      }
+      const pisteActuelle = asArray(card.piste);
+      if (pisteActuelle.length) {
+        const piste = pisteActuelle.map((etape, index) => ({
+          moment: b["piste." + index + ".moment"] !== undefined
+            ? b["piste." + index + ".moment"] : etape.moment,
+          eclairs: b["piste." + index + ".eclairs"] !== undefined
+            ? b["piste." + index + ".eclairs"] : etape.eclairs,
+        }));
+        const avant = pisteActuelle.map((e) => e.moment + ":" + e.eclairs).join("|");
+        const apres = piste.map((e) => e.moment + ":" + e.eclairs).join("|");
+        if (avant !== apres) edits.piste = piste;
+      }
+      nombre("nombre_base", card.nombre_base);
+      texte("declencheuse", card.declencheuse);
+      if (b.texte !== undefined && b.texte.trim() !== (card.texte || "").trim()) {
+        edits.texte = b.texte.trim();
+      }
+      if (b.saveur !== undefined && b.saveur.trim() !== (card.saveur || "").trim()) {
+        edits.saveur = b.saveur.trim();
+      }
+      const reponseTexte = asText(b.reponse_texte);
       if (reponseTexte) {
-        const question = asText(this.readField("reponse_question"));
-        const attribution = asText(this.readField("reponse_attribution"));
+        const question = asText(b.reponse_question);
+        const attribution = asText(b.reponse_attribution);
         if (!question) {
           new Notice("Choisissez la question à laquelle cette réponse se rattache.");
           return;
@@ -3358,75 +4570,29 @@ function createPlugin(CoreInput, obsidianInput) {
           new Notice("Attribution explicite requise pour ajouter une réponse.");
           return;
         }
-        const closeBox = this.contentEl.querySelector('[data-field="reponse_fermer"]');
         edits.reponse = {
-          question,
-          texte: reponseTexte,
-          attribution,
-          fermer: !!(closeBox && closeBox.checked),
+          question, texte: reponseTexte, attribution,
+          fermer: Boolean(b.reponse_fermer),
         };
       }
       if (Object.keys(edits).length === 0) {
         new Notice("Aucun changement à écrire.");
         return;
       }
-      this.proposeWrite(card, edits, "Modification de " + (card.titre || card.id || card.path));
+      this.proposeWrite(card, edits,
+        "Modification de " + (card.nom || card.id || card.path), false);
     }
 
-    // Approbation : fiche complète seulement, jamais depuis la grille.
-    renderApprovalConfirm(shell, card) {
-      const overlay = h("div", "cm-overlay");
-      const dialog = h("div", "cm-dialog");
-      dialog.setAttribute("role", "dialog");
-      dialog.setAttribute("aria-modal", "true");
-      dialog.appendChild(h("h3", "cm-section-title", "Approuver cette carte ?"));
-      if (card.questionsOuvertes.length > 0) {
-        dialog.appendChild(
-          h(
-            "p",
-            "cm-dialog-text",
-            "Cette carte a encore " + card.questionsOuvertes.length +
-              " question(s) ouverte(s) :"
-          )
-        );
-        const list = h("ul", "cm-question-list");
-        for (const question of card.questionsOuvertes) {
-          list.appendChild(h("li", "", question.texte));
-        }
-        dialog.appendChild(list);
-        dialog.appendChild(
-          h("p", "cm-dialog-text", "Approuver quand même, questions ouvertes comprises ?")
-        );
-      } else {
-        dialog.appendChild(
-          h("p", "cm-dialog-text", "Aucune question ouverte sur cette carte.")
-        );
+    // Diff et confirmation dans le meme dialogue : depuis la file,
+    // approuver prend trois touchers, rangée, Approuver, Écrire.
+    proposeWrite(card, edits, label, approbation) {
+      let newContent;
+      try {
+        newContent = buildUpdatedContent(card, edits);
+      } catch (error) {
+        new Notice("Card Maker : " + (error && error.message));
+        return;
       }
-      const actions = h("div", "cm-dialog-actions");
-      actions.appendChild(
-        button("", "Annuler", () => {
-          this.pendingApproval = false;
-          this.render();
-        })
-      );
-      actions.appendChild(
-        button("cm-btn-primary", "Approuver", () => {
-          this.pendingApproval = false;
-          const english = /approved|review|draft/i.test(card.statut || "");
-          this.proposeWrite(
-            card,
-            { statut: english ? "approved" : "approuvee" },
-            "Approbation de " + (card.titre || card.id || card.path)
-          );
-        })
-      );
-      dialog.appendChild(actions);
-      overlay.appendChild(dialog);
-      shell.appendChild(overlay);
-    }
-
-    proposeWrite(card, edits, label) {
-      const newContent = buildUpdatedContent(card, edits);
       if (newContent === card.rawContent) {
         new Notice("Aucun changement à écrire.");
         this.render();
@@ -3438,6 +4604,8 @@ function createPlugin(CoreInput, obsidianInput) {
         baseContent: card.rawContent,
         newContent,
         label,
+        approbation: Boolean(approbation),
+        questions: approbation ? card.questionsOuvertes.slice() : [],
       };
       this.render();
     }
@@ -3449,35 +4617,42 @@ function createPlugin(CoreInput, obsidianInput) {
       dialog.setAttribute("role", "dialog");
       dialog.setAttribute("aria-modal", "true");
       dialog.appendChild(h("h3", "cm-section-title", pending.label));
-      dialog.appendChild(
-        h("p", "cm-dialog-text", "Vérifiez le diff avant écriture dans " + pending.path + ".")
-      );
-      if (!this.plugin.settings.writeEnabled) {
-        dialog.appendChild(
-          h(
-            "p",
-            "cm-banner",
-            "Écriture désactivée dans les réglages : confirmation impossible pour l'instant."
-          )
-        );
+      if (pending.approbation && pending.questions.length > 0) {
+        dialog.appendChild(h("p", "cm-dialog-text",
+          "Cette carte a encore " + pending.questions.length +
+          " question" + (pending.questions.length > 1 ? "s" : "") +
+          " ouverte" + (pending.questions.length > 1 ? "s" : "") +
+          ". Approuver quand même, questions ouvertes comprises ?"));
+        const liste = h("ul", "cm-question-list");
+        for (const question of pending.questions) {
+          liste.appendChild(h("li", "cm-question-item", question.texte));
+        }
+        dialog.appendChild(liste);
       }
+      dialog.appendChild(h("p", "cm-dialog-text",
+        "Vérifiez le diff avant écriture dans " + pending.path + "."));
       const diff = h("div", "cm-diff");
       for (const row of diffLines(pending.baseContent, pending.newContent)) {
         const sign = row.type === "add" ? "+ " : row.type === "del" ? "- " : "  ";
-        diff.appendChild(
-          h("div", "cm-diff-line cm-diff-" + row.type, sign + row.text)
-        );
+        diff.appendChild(h("div", "cm-diff-line cm-diff-" + row.type, sign + row.text));
       }
       dialog.appendChild(diff);
+      if (!this.plugin.settings.writeEnabled) {
+        dialog.appendChild(h("p", "cm-banner",
+          "Écriture désactivée dans les réglages : le bouton Écrire reste " +
+          "désactivé tant qu'elle n'est pas activée."));
+      }
       const actions = h("div", "cm-dialog-actions");
-      actions.appendChild(
-        button("", "Annuler", () => {
-          this.pendingWrite = null;
-          this.render();
-        })
-      );
-      const confirm = button("cm-btn-primary", "Écrire", () => this.confirmWrite());
+      actions.appendChild(button("", "Annuler", () => {
+        this.pendingWrite = null;
+        this.render();
+      }));
+      const confirm = button("cm-btn-approuver", "Écrire", () => this.confirmWrite());
       confirm.disabled = !this.plugin.settings.writeEnabled;
+      if (confirm.disabled) {
+        confirm.title = "Écriture désactivée dans les réglages";
+        confirm.setAttribute("aria-label", "Écrire, désactivé, écriture désactivée dans les réglages");
+      }
       actions.appendChild(confirm);
       dialog.appendChild(actions);
       overlay.appendChild(dialog);
@@ -3507,13 +4682,12 @@ function createPlugin(CoreInput, obsidianInput) {
       const currentHash = await sha256Hex(current);
       const baseHash = pending.baseHash || (await sha256Hex(pending.baseContent));
       if (currentHash !== baseHash) {
-        // Anti ecrasement : le fichier a changé depuis la lecture.
         this.conflict = {
           path: pending.path,
           draftContent: pending.newContent,
           message:
-            "Le fichier a changé depuis sa lecture (empreinte différente). " +
-            "Rien n'a ete écrit. Votre brouillon est conservé ci-dessous.",
+            "Le fichier a changé depuis sa lecture, empreinte différente. " +
+            "Rien n'a été écrit. Votre brouillon est conservé ci-dessous.",
         };
         this.plugin.drafts[pending.path] = pending;
         this.pendingWrite = null;
@@ -3524,8 +4698,23 @@ function createPlugin(CoreInput, obsidianInput) {
       delete this.plugin.drafts[pending.path];
       this.pendingWrite = null;
       this.editing = false;
+      this.brouillon = {};
       new Notice("Écrit dans " + pending.path + ".");
+      // Compteurs recalcules dans la meme session, avancement
+      // automatique a la suivante en mode file.
+      const position = this.positionFiche();
+      const enFile = this.contexte && this.contexte.type === "file";
       await this.reload(true);
+      if (enFile && position && position.index + 1 < position.total) {
+        this.selectedPath = this.contexte.liste[position.index + 1];
+        this.segment = "face";
+        this.render();
+      } else if (enFile) {
+        this.fermerFiche();
+      } else {
+        this.segment = "face";
+        this.render();
+      }
     }
 
     renderConflict(shell) {
@@ -3541,29 +4730,26 @@ function createPlugin(CoreInput, obsidianInput) {
       draft.value = this.conflict.draftContent;
       dialog.appendChild(draft);
       const actions = h("div", "cm-dialog-actions");
-      actions.appendChild(
-        button("", "Copier le brouillon", async () => {
-          try {
-            await navigator.clipboard.writeText(this.conflict.draftContent);
-            new Notice("Brouillon copié.");
-          } catch (error) {
-            draft.select();
-            new Notice("Selectionnez puis copiez le brouillon manuellement.");
-          }
-        })
-      );
-      actions.appendChild(
-        button("cm-btn-primary", "Recharger la carte", async () => {
-          this.conflict = null;
-          this.editing = false;
-          await this.reload(true);
-        })
-      );
+      actions.appendChild(button("", "Copier le brouillon", async () => {
+        try {
+          await navigator.clipboard.writeText(this.conflict.draftContent);
+          new Notice("Brouillon copié.");
+        } catch (error) {
+          draft.select();
+          new Notice("Sélectionnez puis copiez le brouillon manuellement.");
+        }
+      }));
+      actions.appendChild(button("cm-btn-approuver", "Recharger la carte", async () => {
+        this.conflict = null;
+        this.editing = false;
+        await this.reload(true);
+      }));
       dialog.appendChild(actions);
       overlay.appendChild(dialog);
       shell.appendChild(overlay);
     }
   }
+
 
   class CardMakerSettingTab extends PluginSettingTab {
     constructor(app, plugin) {
@@ -3666,7 +4852,7 @@ function createPlugin(CoreInput, obsidianInput) {
       this.addRibbonIcon("layers", "Ouvrir Card Maker", () => this.activateView());
       this.addCommand({
         id: "open-card-maker",
-        name: "Ouvrir la grille des cartes",
+        name: "Ouvrir Card Maker",
         callback: () => this.activateView(),
       });
       this.addCommand({
@@ -3974,189 +5160,27 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     majChrome() {
-      this.installerObservateurChromeNatif();
       const actif = this.vueActiveEstCardMaker();
       const doc = this.documentPrincipal();
       if (doc && doc.body) doc.body.classList.toggle(CLASSE_ACTIF, actif);
-      if (actif) this.masquerNavigationNative();
-      else this.restaurerNavigationNative();
+      if (actif) this.chromeNatif().hide();
+      else if (this.chromeNatifInstance) this.chromeNatifInstance.restore();
     }
 
-    navigationNativeMasquee() {
-      const doc = this.documentPrincipal();
-      return Boolean(doc && doc.body &&
-        doc.body.classList.contains("is-hidden-nav"));
-    }
-
-    installerObservateurChromeNatif() {
-      if (this.observateurChromeNatif) return;
-      const doc = this.documentPrincipal();
-      const win = doc && doc.defaultView;
-      if (!win || typeof win.MutationObserver !== "function") return;
-      this.observateurChromeNatif = new win.MutationObserver(() => {
-        if (!this.vueActiveEstCardMaker()) return;
-        if (this.navigationNativeMasquee()) {
-          this.navMasqueeParNous = true;
-          this.navReveleeParUtilisateur = false;
-          this.annulerRemasquageNavigation();
-        } else if (this.navMasqueeParNous ||
-            this.navReveleeParUtilisateur) {
-          // Tap qui revele les boutons Obsidian : remasquer apres
-          // deux frames, reprises bornees, comme l'explorateur.
-          this.navReveleeParUtilisateur = true;
-          this.planifierMasquageDeuxFrames(0);
-        }
-      });
-      this.observateurChromeNatif.observe(doc.body,
-        { attributes: true, attributeFilter: ["class"] });
-    }
-
-    annulerRemasquageNavigation() {
-      this.navGenerationMasquage =
-        (this.navGenerationMasquage || 0) + 1;
-      const doc = this.documentPrincipal();
-      const win = doc && doc.defaultView;
-      for (const minuteur of this.navMinuteursMasquage || []) {
-        if (win) win.clearTimeout(minuteur);
+    chromeNatif() {
+      if (!this.chromeNatifInstance) {
+        this.chromeNatifInstance = ChromeNatifPartage.createNativeChrome({
+          app: this.app,
+          getDocument: () => this.documentPrincipal(),
+          isActive: () => this.vueActiveEstCardMaker(),
+          isSheetOpen: () => this.ficheOuverte(),
+        });
       }
-      this.navMinuteursMasquage = [];
-    }
-
-    // Interruptions a ne pas combattre : modale, menu, tiroir lateral
-    // ou clavier ouvert hors fiche. Fiche ouverte, on tente quand
-    // meme : le X natif rond au-dessus du clavier ferme le clavier,
-    // aucun plugin ne peut le retirer, hideNavigation ne vise que
-    // la navigation.
-    interruptionChromeNative() {
-      const doc = this.documentPrincipal();
-      if (doc && doc.querySelector &&
-          doc.querySelector(".modal-container, .menu, " +
-            ".workspace-drawer.is-open")) return true;
-      const win = doc && doc.defaultView;
-      const vv = win && win.visualViewport;
-      const clavier = Boolean(vv && win.innerHeight &&
-        win.innerHeight - vv.height > 120);
-      return clavier && !this.ficheOuverte();
-    }
-
-    planifierMasquageNavigation(delai, tentative) {
-      const generation = this.navGenerationMasquage || 0;
-      const doc = this.documentPrincipal();
-      const win = doc && doc.defaultView;
-      if (!win) return;
-      const minuteur = win.setTimeout(() => {
-        this.navMinuteursMasquage =
-          (this.navMinuteursMasquage || [])
-            .filter((m) => m !== minuteur);
-        if (generation !== (this.navGenerationMasquage || 0)) return;
-        this.executerMasquageNavigation(tentative || 0);
-      }, Math.max(0, delai || 0));
-      this.navMinuteursMasquage = this.navMinuteursMasquage || [];
-      this.navMinuteursMasquage.push(minuteur);
-    }
-
-    // Deux frames avant hideNavigation : appeler pendant le toucher
-    // ou le changement de classe peut etre ignore par Obsidian.
-    planifierMasquageDeuxFrames(tentative) {
-      const generation = this.navGenerationMasquage || 0;
-      const doc = this.documentPrincipal();
-      const win = doc && doc.defaultView;
-      const partir = () => {
-        if (generation !== (this.navGenerationMasquage || 0)) return;
-        this.executerMasquageNavigation(tentative || 0);
-      };
-      if (win && typeof win.requestAnimationFrame === "function") {
-        win.requestAnimationFrame(() =>
-          win.requestAnimationFrame(partir));
-      } else {
-        this.planifierMasquageNavigation(32, tentative);
-      }
-    }
-
-    // Obsidian 1.16, interface native hors webview : aucune API
-    // publique pour masquer les boutons. Route interne
-    // mobileNavbar.hideNavigation, feature detectee, seulement quand
-    // notre vue est active, verifiee par is-hidden-nav, reprises a
-    // 250, 600 et 1200 ms, plafond anti-boucle, liberation a la
-    // sortie.
-    masquerNavigationNative() {
-      if (!this.vueActiveEstCardMaker()) return;
-      const doc = this.documentPrincipal();
-      if (!doc || !doc.body.classList.contains("has-native-chrome")) return;
-      if (this.navigationNativeMasquee()) {
-        this.navMasqueeParNous = true;
-        this.navReveleeParUtilisateur = false;
-        this.annulerRemasquageNavigation();
-        return;
-      }
-      this.planifierMasquageDeuxFrames(0);
-    }
-
-    executerMasquageNavigation(tentative) {
-      if (!this.vueActiveEstCardMaker()) return;
-      const doc = this.documentPrincipal();
-      if (!doc || !doc.body.classList.contains("has-native-chrome")) return;
-      if (this.navigationNativeMasquee()) {
-        this.navMasqueeParNous = true;
-        this.navReveleeParUtilisateur = false;
-        return;
-      }
-      if (this.interruptionChromeNative()) {
-        this.planifierMasquageNavigation(700, tentative);
-        return;
-      }
-      const maintenant = Date.now();
-      this.navTentativesMasquage = (this.navTentativesMasquage || [])
-        .filter((x) => maintenant - x < 10000);
-      if (this.navTentativesMasquage.length >= 12) {
-        this.planifierMasquageNavigation(
-          Math.max(250, 10000 - (maintenant -
-            this.navTentativesMasquage[0])), 0);
-        return;
-      }
-      const barre = this.app.mobileNavbar;
-      if (!barre || typeof barre.hideNavigation !== "function") return;
-      this.navTentativesMasquage.push(maintenant);
-      try {
-        barre.hideNavigation();
-      } catch (e) { /* API interne absente ou changee. */ }
-      const generation = this.navGenerationMasquage || 0;
-      const win = doc.defaultView;
-      if (!win) return;
-      const minuteur = win.setTimeout(() => {
-        this.navMinuteursMasquage =
-          (this.navMinuteursMasquage || [])
-            .filter((m) => m !== minuteur);
-        if (generation !== (this.navGenerationMasquage || 0) ||
-            !this.vueActiveEstCardMaker()) return;
-        if (this.navigationNativeMasquee()) {
-          this.navMasqueeParNous = true;
-          this.navReveleeParUtilisateur = false;
-        } else {
-          const delais = [250, 600, 1200];
-          if (tentative < delais.length) {
-            this.planifierMasquageNavigation(
-              delais[tentative], tentative + 1);
-          }
-        }
-      }, 180);
-      this.navMinuteursMasquage = this.navMinuteursMasquage || [];
-      this.navMinuteursMasquage.push(minuteur);
+      return this.chromeNatifInstance;
     }
 
     restaurerNavigationNative() {
-      this.annulerRemasquageNavigation();
-      this.navTentativesMasquage = [];
-      this.navReveleeParUtilisateur = false;
-      if (!this.navMasqueeParNous &&
-          !this.navigationNativeMasquee()) return;
-      this.navMasqueeParNous = false;
-      const barre = this.app.mobileNavbar;
-      try {
-        if (barre && typeof barre.restoreNavigation === "function") {
-          barre.restoreNavigation();
-        }
-      } catch (e) { /* API interne absente ou changee, rien a faire. */ }
+      if (this.chromeNatifInstance) this.chromeNatifInstance.restore();
     }
 
     // Quitter proprement : detach de la feuille, onClose fait le
@@ -4170,6 +5194,21 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     remplirMenuCardMaker(menu, feuille) {
+      menu.addItem((item) => item
+        .setTitle("Recharger les cartes")
+        .setIcon("refresh-cw")
+        .onClick(() => {
+          const view = this.activeView();
+          if (view) view.reload(true);
+        }));
+      menu.addItem((item) => item
+        .setTitle("Exporter la planche HTML des cartes filtrées")
+        .setIcon("download")
+        .onClick(async () => {
+          const view = this.activeView();
+          const cards = view ? view.filteredCards() : await this.loadCards();
+          await this.exportSheet(cards);
+        }));
       menu.addItem((item) => item
         .setTitle("Fermer Card Maker")
         .setIcon("x")
@@ -4225,11 +5264,10 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     retirerChrome() {
-      if (this.observateurChromeNatif) {
-        this.observateurChromeNatif.disconnect();
-        this.observateurChromeNatif = null;
+      if (this.chromeNatifInstance) {
+        this.chromeNatifInstance.destroy();
+        this.chromeNatifInstance = null;
       }
-      this.restaurerNavigationNative();
       const doc = this.documentPrincipal();
       if (doc && doc.body) doc.body.classList.remove(CLASSE_ACTIF);
     }
@@ -4299,4 +5337,12 @@ module.exports.internals = {
   emptyFilters,
   buildUpdatedContent,
   diffLines,
+  chantiersDerives,
+  fileRevision,
+  trierCartes,
+  agregations,
+  setsResume,
+  FAMILLES_FILTRES,
+  STATUTS,
+  FORMES_LABELS,
 };
