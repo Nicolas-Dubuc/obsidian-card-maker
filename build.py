@@ -16,6 +16,10 @@ partages + core + fonctions pures + section interface de
 src/ui.js + src/pont.js, extraits par marqueurs exactement
 une fois, fermetures de script et de style echappees.
 styles.css = commun.css + styles parent de src/styles.css.
+Le bundling generique, sections par marqueurs, exports
+partages, echappements et document iframe, vit dans le
+helper partage scripts/bundle_iframe.py, vendore depuis
+obsidian-iphone-utils comme les modules JS et CSS.
 """
 import json
 import pathlib
@@ -23,23 +27,27 @@ import re
 import sys
 
 BASE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE / "scripts"))
+from bundle_iframe import (sans_use_strict, section, sans_section,
+                           retirer_exports_partages,
+                           construire_document_iframe,
+                           verifier_interdits)
+
 SHARED_ORDER = ["icones.js", "filtres.js", "chrome-natif.js",
-                "composants.js", "chat.js", "autocomplete.js",
-                "ecriture.js"]
+                "hote-iframe.js", "composants.js", "chat.js",
+                "autocomplete.js", "ecriture.js"]
 LIAISON = [
     'const Core = require("./core.js");',
     'const IconesPartagees = require("./shared/icones.js");',
     'const FiltresPartages = require("./shared/filtres.js");',
     'const ChromeNatifPartage = require("./shared/chrome-natif.js");',
+    'const HoteIframePartage = require("./shared/hote-iframe.js");',
     'const ComposantsPartages = require("./shared/composants.js");',
     'const ChatPartage = require("./shared/chat.js");',
     'const AutocompletePartage = require("./shared/autocomplete.js");',
     'const EcriturePartagee = require("./shared/ecriture.js");',
 ]
 
-
-def sans_use_strict(texte):
-    return texte.replace('"use strict";\n', "", 1)
 
 
 def lire(relatif):
@@ -49,34 +57,11 @@ def lire(relatif):
     return chemin.read_text()
 
 
-def section(texte, debut, fin, nom):
-    assert texte.count(debut) == 1, "marqueur absent ou double " + debut
-    assert texte.count(fin) == 1, "marqueur absent ou double " + fin
-    i = texte.index(debut) + len(debut)
-    j = texte.index(fin, i)
-    return texte[i:j]
-
-
-def echapper_script(texte):
-    return texte.replace("</script", "<\\/script")
-
-
-def echapper_style(texte):
-    return texte.replace("</style", "<\\/style")
-
-
 def construire():
     morceaux_partages = []
     for nom in SHARED_ORDER:
-        texte = sans_use_strict(lire("src/shared/" + nom))
-        texte, n = re.subn(
-            r"\n/\* __EXPORTS_PARTAGES__ \*/\nif \(typeof module[^\n]*\n"
-            r"  module\.exports = \w+;\n\}\n?$",
-            "\n",
-            texte,
-        )
-        assert n == 1, "exports partages introuvables dans " + nom
-        assert "__EXPORTS_PARTAGES__" not in texte, nom
+        texte = retirer_exports_partages(
+            sans_use_strict(lire("src/shared/" + nom)), nom)
         morceaux_partages.append(texte.rstrip())
     partages = "\n\n\n".join(morceaux_partages)
 
@@ -96,9 +81,8 @@ def construire():
                         "// __FIN_INTERFACE__", "interface")
     # Parent : ui sans la section interface, elle vit dans
     # l'iframe seulement, aucun double mode DOM direct.
-    i = ui.index("// __DEBUT_INTERFACE__")
-    j = ui.index("// __FIN_INTERFACE__") + len("// __FIN_INTERFACE__")
-    ui_parent = ui[:i] + ui[j:]
+    ui_parent = sans_section(ui, "// __DEBUT_INTERFACE__",
+                             "// __FIN_INTERFACE__")
     ui_parent = ui_parent.replace(
         "  CardMakerPlugin.Interface = CardMakerInterface;\n", "")
     assert "CardMakerInterface" not in ui_parent, "interface dans parent"
@@ -117,19 +101,12 @@ def construire():
         partages, bloc_core, pur.strip(), "const core = Core;",
         interface.strip(),
         pont.strip()])
-    document_iframe = (
-        "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n"
-        "<meta charset=\"utf-8\">\n"
-        "<meta name=\"viewport\" content=\"width=device-width, "
-        "initial-scale=1, viewport-fit=cover\">\n"
-        "<title>Card Maker</title>\n<style>\n"
-        + echapper_style(commun + "\n\n" + styles_iframe.strip())
-        + "\n</style>\n</head>\n<body>\n"
-        "<div id=\"cm-racine\"></div>\n<script>\n"
-        + echapper_script(script_iframe)
-        + "\n</script>\n</body>\n</html>\n")
-    assert "gradient" not in document_iframe.lower(), "degrade iframe"
-    assert "text-overflow: ellipsis" not in document_iframe
+    document_iframe = construire_document_iframe(
+        "Card Maker",
+        commun + "\n\n" + styles_iframe.strip(),
+        script_iframe,
+        racine_id="cm-racine",
+        interdits=["gradient", "text-overflow: ellipsis"])
 
     ui_parent = ui_parent.replace(
         "__DOCUMENT_IFRAME_JSON__",
@@ -170,8 +147,8 @@ def construire():
         "  STATUTS,\n"
         "  FORMES_LABELS,\n"
         "  modulesPartages: { IconesPartagees, FiltresPartages,\n"
-        "    ChromeNatifPartage, ComposantsPartages, ChatPartage,\n"
-        "    AutocompletePartage, EcriturePartagee },\n"
+        "    ChromeNatifPartage, HoteIframePartage, ComposantsPartages,\n"
+        "    ChatPartage, AutocompletePartage, EcriturePartagee },\n"
         "};\n"
     )
     main = (
@@ -183,12 +160,12 @@ def construire():
         + ui_parent.lstrip("\n")
         + queue
     )
-    assert "gradient" not in main.lower(), "degrade interdit dans main.js"
+    verifier_interdits(main, ["gradient"], "main.js")
     (BASE / "main.js").write_text(main)
 
     styles = commun + "\n\n" + styles_parent.strip() + "\n"
-    assert "gradient" not in styles.lower(), "degrade interdit styles.css"
-    assert "text-overflow: ellipsis" not in styles
+    verifier_interdits(styles, ["gradient", "text-overflow: ellipsis"],
+                        "styles.css")
     (BASE / "styles.css").write_text(styles)
 
     # Document reel bundle, pour la simulation seulement.

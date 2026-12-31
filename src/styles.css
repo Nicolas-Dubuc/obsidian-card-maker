@@ -12,63 +12,13 @@
    de confirmation. La face garde ses couleurs propres,
    dessinees par le moteur, hors palette. */
 
-.workspace-leaf.card-maker-feuille,
-.workspace-leaf.card-maker-feuille .workspace-leaf-content,
-.workspace-leaf.card-maker-feuille .view-content {
-  padding: 0;
-  margin: 0;
-  background: #232629;
-}
-.workspace-leaf.card-maker-feuille .view-header {
-  position: relative;
-  z-index: 5;
-  background: transparent;
-  border-bottom: 0;
-  box-shadow: none;
-}
-body.card-maker-actif
-  .workspace-leaf.card-maker-feuille .view-header-title-container,
-body.card-maker-actif
-  .workspace-leaf.card-maker-feuille .view-header-title,
-body.card-maker-actif
-  .workspace-leaf.card-maker-feuille .view-header-breadcrumb {
-  opacity: 0 !important;
-  visibility: hidden !important;
-  pointer-events: none !important;
-}
-
-/* Barre du bas Obsidian masquee dans la vue, interface web
-   seulement. Le natif 1.16 est hors webview : hideNavigation en
-   meilleur effort par le module partage, aucun controle
-   essentiel n'en depend. */
-body.is-phone:not(.has-native-chrome) .mobile-navbar {
-  transition: opacity 0.25s ease, visibility 0.25s ease;
-}
-body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
-  opacity: 0 !important;
-  visibility: hidden !important;
-  pointer-events: none !important;
-}
-
-.cm-vue-hote {
-  position: relative;
-  height: 100%;
-  padding: 0;
-  margin: 0;
-  overflow: visible;
-  background: #232629;
-}
-.cm-cadre {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(-1 * var(--decalage-haut-obsidian, 106px));
-  display: block;
-  width: 100%;
-  height: calc(100% + var(--decalage-haut-obsidian, 106px));
-  border: 0;
-  background: #232629;
-}
+/* Hote iframe cote parent : feuille, en-tete transparent,
+   titre masque, barre du bas web et cadre vivent dans le
+   commun, classes omc-feuille, omc-actif, omc-vue-hote et
+   omc-cadre de commun.css, module hote-iframe.js extrait le
+   31 dec. 2026. Les classes cm-vue-hote, cm-cadre et
+   card-maker-feuille restent posees en configuration, sans
+   regle locale dupliquee. */
 
 /* __IFRAME__ */
 html, body {

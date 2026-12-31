@@ -3,9 +3,9 @@
 /*
  * Card Maker, coquille plugin Obsidian (interface seulement).
  *
- * __MARQUEUR_INTEGRATION__ : en developpement, les huit lignes
+ * __MARQUEUR_INTEGRATION__ : en developpement, les neuf lignes
  * require ci-dessous lient le moteur et les modules partages de
- * src/shared/ (copie vendoree de obsidian-iphone-utils, huit
+ * src/shared/ (copie vendoree de obsidian-iphone-utils, neuf
  * modules, voir src/shared/VERSION). Au build, build.py les
  * retire et concatene modules partages, moteur et cette
  * interface dans le main.js unique que BRAT installe, et
@@ -43,6 +43,7 @@ const Core = require("./core.js");
 const IconesPartagees = require("./shared/icones.js");
 const FiltresPartages = require("./shared/filtres.js");
 const ChromeNatifPartage = require("./shared/chrome-natif.js");
+const HoteIframePartage = require("./shared/hote-iframe.js");
 const ComposantsPartages = require("./shared/composants.js");
 const ChatPartage = require("./shared/chat.js");
 const AutocompletePartage = require("./shared/autocomplete.js");
@@ -3552,63 +3553,19 @@ function createPlugin(CoreInput, obsidianInput) {
   // exactement une fois, comme le gabarit de l'explorateur.
   const DOCUMENT_IFRAME = __DOCUMENT_IFRAME_JSON__;
 
-  function calculerGeometrieHaut(mesures) {
-    const borner = (v, max, defaut) => {
-      if (v === null || v === undefined) return defaut;
-      const n = Number(v);
-      return isFinite(n) ? Math.max(0, Math.min(max, n)) : defaut;
-    };
-    const decalage = borner(mesures && mesures.hautVue, 320, 106);
-    const geo = ChromeNatifPartage.geometrieHaut(mesures || {});
-    const insetHautNatif = borner(mesures && mesures.insetHautNatif, 240, 0);
-    return { decalage,
-      basEntete: Math.max(geo.basEntete, insetHautNatif),
-      hautEntete: geo.hautEntete, zoneSure: geo.zoneSure,
-      reserveContenu: geo.reserveContenu, margeCoin: geo.margeCoin,
-      gaucheEntete: geo.gaucheEntete, droiteEntete: geo.droiteEntete,
-      insetHautNatif, zoneSureBas: geo.zoneSureBas,
-      chromeNative: Boolean(mesures && mesures.chromeNative),
-      navNativeMasquee: Boolean(mesures && mesures.navNativeMasquee) };
-  }
-
-  function calculerGeometrieClavier(entree) {
-    const e = entree || {};
-    const nombre = (v) => {
-      const n = Number(v);
-      return isFinite(n) ? n : null;
-    };
-    const innerH = nombre(e.innerHeight);
-    const vvH = nombre(e.vvHeight);
-    const vvOffsetTop = nombre(e.vvOffsetTop) || 0;
-    const iframeTop = nombre(e.iframeTop);
-    const iframeBottom = nombre(e.iframeBottom);
-    const basVisible = vvH !== null && vvH > 0
-      ? vvOffsetTop + vvH : innerH;
-    return { innerH, innerW: nombre(e.innerWidth), vvH, vvOffsetTop,
-      vvScale: nombre(e.vvScale), iframeTop, iframeBottom,
-      iframeH: iframeTop !== null && iframeBottom !== null
-        ? iframeBottom - iframeTop : null,
-      basVisible,
-      leveeIframe: iframeBottom !== null && basVisible !== null
-        ? Math.max(0, Math.round(iframeBottom - basVisible)) : null };
-  }
-
-  // Vue hote parente, patron explorateur : iframe srcdoc
-  // sandbox allow-scripts qui remonte de tout le haut mesure
-  // de la vue, fond anthracite, en-tete Obsidian transparent
-  // au-dessus, titre masque. Les touchers de l'iframe ne
-  // remontent pas au document hote, aucun flash du chrome
-  // natif, et le CSS hote ne l'atteint pas.
+  // Vue hote parente : le mecanisme iframe complet, creation
+  // srcdoc sandbox, decalage haut mesure, pont intentions,
+  // geometries haut et clavier, sondage borne et nettoyage,
+  // vit dans le module partage hote-iframe.js, extrait le
+  // 31 dec. 2026 apres la migration 0.6.0. Ici seulement la
+  // configuration metier : titre, classes, etat et intentions
+  // du plugin. L'explorateur migrera sur le meme module apres
+  // confirmation au doigt sur Card Maker, un plugin a la fois.
   class CardMakerView extends ItemView {
     constructor(leaf, plugin) {
       super(leaf);
       this.plugin = plugin;
-      this.iframe = null;
-      this.etatInterface = { editing: false, pendingWrite: false,
-        conflict: false, selectedPath: null, cheminsFiltres: [] };
-      this.geometrieHaut = calculerGeometrieHaut(null);
-      this.sondageClavier = null;
-      this.derniereGeometrieClavier = null;
+      this.hote = null;
     }
 
     getViewType() { return VIEW_TYPE; }
@@ -3616,174 +3573,67 @@ function createPlugin(CoreInput, obsidianInput) {
     getIcon() { return "layers"; }
     onPaneMenu(menu) { this.plugin.remplirMenuCardMaker(menu, this.leaf); }
 
+    get iframe() { return this.hote ? this.hote.iframe : null; }
+
+    get etatInterface() {
+      return this.hote ? this.hote.etatInterface
+        : { editing: false, pendingWrite: false, conflict: false,
+            selectedPath: null, cheminsFiltres: [] };
+    }
+
     async onOpen() {
-      const conteneur = this.contentEl;
-      conteneur.empty();
-      conteneur.addClass("cm-vue-hote");
-      this.iframe = conteneur.createEl("iframe", {
-        cls: "cm-cadre",
-        attr: { sandbox: "allow-scripts", title: "Card Maker" },
+      this.hote = HoteIframePartage.creerHoteIframe({
+        conteneur: this.contentEl,
+        documentIframe: DOCUMENT_IFRAME,
+        titre: "Card Maker",
+        prefixe: "card-maker",
+        classes: { vue: "cm-vue-hote", cadre: "cm-cadre",
+          feuille: "card-maker-feuille", actif: CLASSE_ACTIF },
+        etatInterfaceInitial: { editing: false,
+          pendingWrite: false, conflict: false,
+          selectedPath: null, cheminsFiltres: [] },
+        etatPourIframe: () => this.plugin.etatPourIframe(),
+        surIntention: (intention, payload) =>
+          this.plugin.executerIntention(this, intention, payload),
+        avantDocument: () => this.plugin.majChrome(),
+        apresDocument: () => {
+          this.plugin.chargerAssets("vue");
+          this.plugin.majChrome();
+        },
+        navigationNativeMasquee: () =>
+          this.plugin.navigationNativeMasquee(),
+        geometrieHautBase: ChromeNatifPartage.geometrieHaut,
+        enregistrerEcouteur: (cible, type, fn) =>
+          this.registerDomEvent(cible, type, fn),
       });
-      const win = conteneur.ownerDocument.defaultView;
-      this.registerDomEvent(win, "message", (e) => this.surMessage(e));
-      this.registerDomEvent(win, "resize", () => {
-        this.appliquerGeometrieHaut();
-        this.envoyerGeometrie();
-        this.envoyerGeometrieClavier("resize-parent");
-      });
-      if (win.visualViewport) {
-        const surViewport = () =>
-          this.envoyerGeometrieClavier("viewport-parent");
-        this.registerDomEvent(win.visualViewport, "resize", surViewport);
-        this.registerDomEvent(win.visualViewport, "scroll", surViewport);
-      }
-      const feuille = conteneur.closest(".workspace-leaf");
-      if (feuille) feuille.classList.add("card-maker-feuille");
-      this.plugin.majChrome();
-      this.appliquerGeometrieHaut();
-      this.iframe.srcdoc = DOCUMENT_IFRAME;
-      this.plugin.chargerAssets("vue");
-      this.plugin.majChrome();
+      this.hote.ouvrir();
     }
 
     async onClose() {
-      const feuille = this.contentEl.closest(".workspace-leaf");
-      if (feuille) feuille.classList.remove("card-maker-feuille");
-      const doc = this.contentEl.ownerDocument;
-      if (doc && doc.body) doc.body.classList.remove(CLASSE_ACTIF);
+      if (this.hote) this.hote.detruire();
+      this.hote = null;
       this.plugin.restaurerNavigationNative();
       this.plugin.majChrome();
-      if (this.contentEl.empty) this.contentEl.empty();
     }
 
     appliquerGeometrieHaut() {
-      const feuille = this.contentEl.closest(".workspace-leaf");
-      const entete = feuille && feuille.querySelector(".view-header");
-      const doc = this.contentEl.ownerDocument;
-      const win = doc.defaultView;
-      const sonde = doc.createElement("div");
-      sonde.style.cssText = "position:fixed;top:0;left:0;width:0;" +
-        "visibility:hidden;pointer-events:none;" +
-        "padding-top:var(--safe-area-inset-top," +
-        "env(safe-area-inset-top, 0px));" +
-        "padding-bottom:var(--safe-area-inset-bottom," +
-        "env(safe-area-inset-bottom, 0px));" +
-        "margin-top:var(--native-header-inset, 0px);" +
-        "margin-bottom:var(--navbar-height, 0px);" +
-        "height:var(--mobile-toolbar-height, 0px)";
-      doc.body.appendChild(sonde);
-      const styleSonde = win.getComputedStyle(sonde);
-      const zoneSure = parseFloat(styleSonde.paddingTop) || 0;
-      const zoneSureBas = parseFloat(styleSonde.paddingBottom) || 0;
-      const insetHautNatif = parseFloat(styleSonde.marginTop) || 0;
-      sonde.remove();
-      const rectEntete = entete ? entete.getBoundingClientRect() : null;
-      const groupeGauche = entete && entete.querySelector(
-        ".view-header-left");
-      const groupeDroite = entete && entete.querySelector(
-        ".view-actions");
-      this.geometrieHaut = calculerGeometrieHaut({
-        hautVue: this.contentEl.getBoundingClientRect().top,
-        hautEntete: rectEntete ? rectEntete.top : null,
-        basEntete: rectEntete ? rectEntete.bottom : null,
-        gaucheEntete: groupeGauche
-          ? groupeGauche.getBoundingClientRect().right : null,
-        droiteEntete: groupeDroite
-          ? groupeDroite.getBoundingClientRect().left : null,
-        zoneSure, zoneSureBas, insetHautNatif,
-        chromeNative: doc.body.classList.contains("has-native-chrome"),
-        navNativeMasquee: this.plugin.navigationNativeMasquee(),
-      });
-      if (feuille) {
-        feuille.style.setProperty("--decalage-haut-obsidian",
-          this.geometrieHaut.decalage + "px");
-      }
-      return this.geometrieHaut;
-    }
-
-    repondre(message) {
-      if (this.iframe && this.iframe.contentWindow) {
-        this.iframe.contentWindow.postMessage(message, "*");
-      }
+      return this.hote ? this.hote.appliquerGeometrieHaut() : null;
     }
 
     envoyerGeometrie() {
-      this.repondre({ type: "card-maker:geometrie",
-        geometrie: this.geometrieHaut });
-    }
-
-    geometrieClavierParent() {
-      const rect = this.iframe
-        ? this.iframe.getBoundingClientRect() : null;
-      const win = this.contentEl.ownerDocument.defaultView;
-      const vv = win.visualViewport;
-      return calculerGeometrieClavier({
-        innerHeight: win.innerHeight,
-        innerWidth: win.innerWidth,
-        vvHeight: vv ? vv.height : null,
-        vvOffsetTop: vv ? vv.offsetTop : null,
-        vvScale: vv ? vv.scale : null,
-        iframeTop: rect ? rect.top : null,
-        iframeBottom: rect ? rect.bottom : null,
-      });
-    }
-
-    envoyerGeometrieClavier(raison) {
-      const geometrie = this.geometrieClavierParent();
-      const signature = [geometrie.innerH, geometrie.vvH,
-        geometrie.vvOffsetTop, geometrie.iframeTop,
-        geometrie.iframeBottom].join("/");
-      if (signature === this.derniereGeometrieClavier) return;
-      this.derniereGeometrieClavier = signature;
-      this.repondre({ type: "card-maker:geometrie-clavier",
-        raison, geometrie });
+      if (this.hote) this.hote.envoyerGeometrie();
     }
 
     sonderGeometrieClavier() {
-      if (this.sondageClavier) return;
-      const win = this.contentEl.ownerDocument.defaultView;
-      const debut = performance.now();
-      const pas = () => {
-        this.envoyerGeometrieClavier("sondage");
-        if (performance.now() - debut < 1000) {
-          this.sondageClavier = win.requestAnimationFrame(pas);
-        } else {
-          this.sondageClavier = null;
-        }
-      };
-      this.sondageClavier = win.requestAnimationFrame(pas);
+      if (this.hote) this.hote.sonderGeometrieClavier();
+    }
+
+    envoyerGeometrieClavier(raison) {
+      if (this.hote) this.hote.envoyerGeometrieClavier(raison);
     }
 
     async envoyerEtat() {
-      // Amorcer la signature clavier sans envoyer : le sondage
-      // au focus ne transmet que le changement reel, sinon la
-      // geometrie inchangee annulerait l'anticipation apprise.
-      const g = this.geometrieClavierParent();
-      this.derniereGeometrieClavier = [g.innerH, g.vvH,
-        g.vvOffsetTop, g.iframeTop, g.iframeBottom].join("/");
-      const etat = await this.plugin.etatPourIframe();
-      this.repondre({ type: "card-maker:etat", etat });
-      this.envoyerGeometrie();
-      return etat;
-    }
-
-    async surMessage(e) {
-      if (!this.iframe || e.source !== this.iframe.contentWindow) return;
-      const data = e.data || {};
-      if (data.type === "card-maker:pret") {
-        this.appliquerGeometrieHaut();
-        await this.envoyerEtat();
-        return;
-      }
-      if (data.type === "card-maker:etat-interface") {
-        this.etatInterface = data.etat || this.etatInterface;
-        return;
-      }
-      if (data.type !== "card-maker:intention") return;
-      const resultat = await this.plugin.executerIntention(
-        this, data.intention, data.payload || {});
-      this.repondre({ type: "card-maker:resultat",
-        id: data.id, resultat });
+      return this.hote ? this.hote.envoyerEtat() : null;
     }
   }
 
@@ -4358,7 +4208,10 @@ function createPlugin(CoreInput, obsidianInput) {
     majChrome() {
       const actif = this.vueActiveEstCardMaker();
       const doc = this.documentPrincipal();
-      if (doc && doc.body) doc.body.classList.toggle(CLASSE_ACTIF, actif);
+      if (doc && doc.body) {
+        doc.body.classList.toggle(CLASSE_ACTIF, actif);
+        doc.body.classList.toggle("omc-actif", actif);
+      }
       if (actif) this.chromeNatif().hide();
       else if (this.chromeNatifInstance) this.chromeNatifInstance.restore();
     }
@@ -4469,7 +4322,10 @@ function createPlugin(CoreInput, obsidianInput) {
         this.chromeNatifInstance = null;
       }
       const doc = this.documentPrincipal();
-      if (doc && doc.body) doc.body.classList.remove(CLASSE_ACTIF);
+      if (doc && doc.body) {
+        doc.body.classList.remove(CLASSE_ACTIF);
+        doc.body.classList.remove("omc-actif");
+      }
     }
 
     async activateView() {
@@ -4569,6 +4425,6 @@ module.exports = {
   fontFaceCss,
   assetsStateLabel,
   modulesPartages: { IconesPartagees, FiltresPartages,
-    ChromeNatifPartage, ComposantsPartages, ChatPartage,
-    AutocompletePartage, EcriturePartagee },
+    ChromeNatifPartage, HoteIframePartage, ComposantsPartages,
+    ChatPartage, AutocompletePartage, EcriturePartagee },
 };

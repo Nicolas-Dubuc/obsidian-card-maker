@@ -127,11 +127,13 @@ ok(!mainSource.includes("anticipation: false") &&
   mainSource.includes("hauteurApprise") &&
   mainSource.includes("clavier.anticipation !== false"),
   "chat anticipation hauteur apprise en iframe, modele explorateur");
-ok(mainSource.includes('sandbox: "allow-scripts"') &&
-  mainSource.includes("card-maker:intention") &&
-  mainSource.includes("card-maker:etat") &&
+ok(mainSource.includes('"allow-scripts"') &&
+  mainSource.includes('prefixe: "card-maker"') &&
+  mainSource.includes('":intention"') &&
+  mainSource.includes('":etat"') &&
+  mainSource.includes("omc-cadre") &&
   mainSource.includes("cm-cadre"),
-  "iframe srcdoc sandbox, pont intentions typees");
+  "iframe srcdoc sandbox, pont intentions typees partage");
 ok(!mainSource.includes("poserIsolationHote"),
   "isolation DOM direct retiree, iframe seule");
 ok(documentIframe.includes('shell.style.setProperty("--omc-reserve-haut", "68px")'),
@@ -147,7 +149,7 @@ ok(stylesSource.includes(".omc-panneau-filtres") &&
   stylesSource.includes(".omc-rangee"),
   "composants partages dans styles.css");
 ok(mainSource.includes("pointerdown"), "focus guard pointerdown");
-// Huit modules partages vendorés et consommés, pas réimplémentés.
+// Neuf modules partages vendores et consommes, pas reimplementes.
 const partages = internals.modulesPartages;
 ok(partages && partages.ComposantsPartages &&
   typeof partages.ComposantsPartages.dock === "function" &&
@@ -165,9 +167,19 @@ ok(typeof partages.AutocompletePartage.installerAutocomplete === "function" &&
 ok(typeof partages.ChromeNatifPartage.geometrieHaut === "function" &&
   partages.ChromeNatifPartage.geometrieHaut({}).reserveContenu === 68,
   "chrome natif geste complet et geometrie partages");
+ok(partages.HoteIframePartage &&
+  typeof partages.HoteIframePartage.creerHoteIframe === "function" &&
+  typeof partages.HoteIframePartage.creerPontIframe === "function" &&
+  partages.HoteIframePartage.calculerGeometrieClavier(
+    { innerHeight: 874, vvHeight: 546, iframeTop: 0,
+      iframeBottom: 874 }).leveeIframe === 328,
+  "hote iframe et pont partages consommes");
+ok(fs.existsSync(path.join(__dirname, "..", "scripts",
+    "bundle_iframe.py")),
+  "helper bundling iframe vendore dans scripts");
 for (const nom of ["icones.js", "filtres.js", "chrome-natif.js",
-    "composants.js", "chat.js", "autocomplete.js", "ecriture.js",
-    "commun.css"]) {
+    "hote-iframe.js", "composants.js", "chat.js",
+    "autocomplete.js", "ecriture.js", "commun.css"]) {
   ok(fs.existsSync(path.join(__dirname, "..", "src", "shared", nom)),
     "module vendore " + nom);
 }

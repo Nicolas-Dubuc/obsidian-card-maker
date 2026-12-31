@@ -1,7 +1,8 @@
 obsidian-iphone-utils 0.1.0
 Modules vendorés : icones.js, filtres.js, chrome-natif.js,
-composants.js, chat.js, autocomplete.js, ecriture.js, commun.css
+hote-iframe.js, composants.js, chat.js, autocomplete.js,
+ecriture.js, commun.css, bundle_iframe.py dans scripts/
 Source : Nicolas-Dubuc/obsidian-iphone-utils, copie épinglée par SHA
 au moment de la synchronisation. Ne pas éditer ici sans reporter
 dans le repo utilitaire, puis resynchroniser chaque plugin.
-SHA : 651efa3892df7f08d51700bba0995790a5b8e43d
+SHA : a24096cb0602730c4ff53417fb7de819c1c93908
