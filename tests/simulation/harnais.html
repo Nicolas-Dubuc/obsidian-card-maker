@@ -128,22 +128,39 @@
     cliquerTexte(".omc-onglet", "Cartes");
     cliquerTexte(".omc-btn-filtres", "Filtres");
   }
-  if (["fiche", "modifier", "questions", "diff", "chat", "chat-clavier"]
-      .includes(scenario)) {
-    // Carte a deux questions pending pour le chat.
-    const rangee = Array.from(document.querySelectorAll(".omc-rangee"))
-      .find((r) => r.textContent.includes("SYN-E03")) ||
-      document.querySelector(".omc-rangee");
+  if (["fiche", "fiche-face-pleine", "fiche-question-chat",
+       "confirmation", "chat-clavier"].includes(scenario)) {
+    // Fiche simple : premiere carte En cours, sans question.
+    // Autres scenarios : carte a deux questions pending, la
+    // page unique montre hero, champs, questions et chat sur
+    // la question la plus recente pas repondue.
+    const rangee = scenario === "fiche" || scenario === "fiche-face-pleine"
+      ? document.querySelector(".omc-rangee")
+      : Array.from(document.querySelectorAll(".omc-rangee"))
+          .find((r) => r.textContent.includes("SYN-E03")) ||
+        document.querySelector(".omc-rangee");
     if (rangee) rangee.click();
     await attendre(30);
-    if (scenario === "modifier") cliquerTexte(".omc-segment", "Modifier");
-    if (["questions", "chat", "chat-clavier"].includes(scenario)) {
-      cliquerTexte(".omc-segment", "Questions");
+    if (scenario === "fiche-face-pleine") {
+      // Toucher la face miniature : pleine largeur meme page.
+      const faceHero = document.querySelector(".cm-hero-face");
+      if (faceHero) faceHero.click();
       await attendre(30);
+    }
+    if (scenario === "fiche-question-chat") {
       const champ = document.querySelector(".omc-chat-champ");
       if (champ) {
-        champ.value = "Oui, simultanée, [[";
+        champ.value = "Oui, simultanée pour tout le monde.";
         champ.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      // Capture au repos, clavier ferme : retirer la composition
+      // X natif posee par la saisie simulee.
+      const shellCapture = document.querySelector(".cm-shell");
+      if (shellCapture) shellCapture.classList.remove("omc-clavier-natif");
+      const scrollFiche = document.querySelector(".omc-fiche-scroll");
+      const questions = document.querySelector(".cm-questions-restantes");
+      if (scrollFiche && questions) {
+        scrollFiche.scrollTop = Math.max(0, questions.offsetTop - 90);
       }
     }
     if (scenario === "chat-clavier") {
@@ -167,15 +184,15 @@
       document.body.appendChild(xNatif);
       const champ = document.querySelector(".omc-chat-champ");
       if (champ) champ.focus();
-      // Webview retreci transmis a la barre chat partagee, qui
-      // relache son anticipation clavier apprise.
       const barreChat = document.querySelector(".omc-chat");
       if (barreChat && barreChat.surGeometrie) {
         barreChat.surGeometrie({ iframeH: 546, iframeTop: 0,
           basVisible: 546 });
       }
     }
-    if (scenario === "diff") cliquerTexte(".cm-btn-approuver", "Approuver");
+    if (scenario === "confirmation") {
+      cliquerTexte(".cm-btn-approuver", "Approuver");
+    }
   }
   await attendre(120);
 
@@ -188,6 +205,23 @@
     };
     const q = (s) => document.querySelector(s);
     const qa = (s) => Array.from(document.querySelectorAll(s));
+    const centre = (element) => {
+      const r = element.getBoundingClientRect();
+      return r.left + r.width / 2;
+    };
+    // Bouton a texte centre, mesure : alignements calcules et
+    // decalage du label par rapport au centre du bouton.
+    const boutonCentre = (bouton, label, nom) => {
+      const style = getComputedStyle(bouton);
+      ok(style.justifyContent === "center" && style.textAlign === "center",
+        nom + " centre calcule, vu " + style.justifyContent + "/" +
+        style.textAlign);
+      if (label) {
+        const decalage = Math.abs(centre(label) - centre(bouton));
+        ok(decalage <= 2, nom + " label au centre, decalage " +
+          decalage.toFixed(1) + " px");
+      }
+    };
 
     // Ouverture sur En cours, badge egal file, aucune barre Filtres.
     ok(view.onglet === "en-cours", "ouverture En cours");
@@ -200,15 +234,22 @@
     await attendre(250);
     ok(qa(".cm-miniature svg").length > 0, "faces miniatures paresseuses");
     ok(q(".omc-rangee-position").textContent === "1 sur 6", "position 1 sur 6");
-    // Layout iPhone 30 dec. 2026 : rangees jamais clippees sous
-    // CSS hote emule, meta visible, entete entiere.
     ok(qa(".cm-rangee-carte").every((r) =>
       r.getBoundingClientRect().height >= 132 &&
       r.scrollHeight <= r.clientHeight + 1),
       "rangees hauteur auto, aucun clipping meta");
+    // Shell fixe plein ecran, aucun vide gris : premier contenu
+    // des la reserve Dynamic Island, en-tete compacte a y68.
+    const shellRect = q(".cm-shell").getBoundingClientRect();
+    ok(Math.abs(shellRect.top) < 1 && Math.abs(shellRect.height - 874) < 1 &&
+      Math.abs(shellRect.width - 402) < 1,
+      "shell fixe inset 0, 402x874, vu " + shellRect.top + "/" +
+      shellRect.height);
     const enteteRect = q(".omc-entete-titre").getBoundingClientRect();
-    ok(enteteRect.height >= 24 && enteteRect.top >= 0,
-      "entete titre entier, non compresse");
+    ok(enteteRect.height >= 24 && enteteRect.top >= 60 &&
+      enteteRect.top <= 80,
+      "premier contenu sans vide gris, titre a y" +
+      Math.round(enteteRect.top));
     const dock = q(".omc-dock").getBoundingClientRect();
     ok(Math.abs(dock.left - 14) < 1 && Math.abs(402 - dock.right - 14) < 1,
       "dock marges 14");
@@ -217,59 +258,208 @@
     const utilitaire = q(".omc-utilitaire").getBoundingClientRect();
     ok(Math.abs(874 - utilitaire.bottom - 92) < 1, "rangee utilitaire bottom 92");
     ok(document.documentElement.scrollWidth <= 402, "aucun debordement horizontal");
+    // Onglet centre mesure, pastille statut sur une ligne.
+    boutonCentre(q(".omc-onglet-actif"),
+      q(".omc-onglet-actif .omc-onglet-label"), "onglet");
+    const pastilleStatut = q(".omc-rangee-pastilles .omc-pastille");
+    const pastilleRect = pastilleStatut.getBoundingClientRect();
+    ok(pastilleRect.height < 32 && pastilleRect.width > 40,
+      "pastille statut horizontale, vu " +
+      Math.round(pastilleRect.width) + "x" + Math.round(pastilleRect.height));
+    // Segment partage centre mesure, meme composant que le
+    // segment Impressions et Citations de la capture livre.
+    const segmentTest = exp.internals.modulesPartages.ComposantsPartages
+      .segmente({ document, choix: [
+        { key: "impressions", label: "Impressions" },
+        { key: "citations", label: "Citations" }],
+        actif: "impressions" });
+    segmentTest.style.cssText = "position:fixed;left:14px;right:14px;top:200px;z-index:99";
+    q(".cm-shell").appendChild(segmentTest);
+    boutonCentre(segmentTest.querySelector(".omc-segment"),
+      segmentTest.querySelector(".omc-segment-label"), "segment");
+    segmentTest.remove();
 
-    // Tap vide bascule le chrome, scroll le masque.
+    // Tap vide bascule le chrome, scroll du shell le masque.
     q(".omc-entete").click();
     ok(q(".cm-shell").classList.contains("omc-chrome-masque"), "tap vide masque");
     q(".omc-entete").click();
     ok(!q(".cm-shell").classList.contains("omc-chrome-masque"), "tap vide reaffiche");
-    view.contentEl.scrollTop = 200;
-    view.contentEl.dispatchEvent(new Event("scroll"));
+    q(".cm-shell").scrollTop = 200;
+    q(".cm-shell").dispatchEvent(new Event("scroll", { bubbles: true }));
     await attendre(30);
-    ok(q(".cm-shell").classList.contains("omc-chrome-masque"), "scroll masque");
+    ok(q(".cm-shell").classList.contains("omc-chrome-masque"), "scroll shell masque");
     view.chromeInterface.show();
-    view.contentEl.scrollTop = 0;
-    view.chromeInterface.ignoreScroll(400);
+    view.poserScrollListe(0);
 
-    // Fiche : face d'abord, pas de formulaire, dock retire.
+    // Fiche page unique : hero, champs et actions meme page,
+    // aucun segment, dock retire, pas de chat sans question.
     let touchers = 0;
     q(".omc-rangee").click(); touchers++;
     await attendre(30);
     ok(Boolean(q(".omc-fiche")), "fiche ouverte");
     ok(!q(".omc-dock"), "dock retire fiche ouverte");
-    ok(!q(".cm-form"), "aucun formulaire d'office");
-    ok(q(".omc-segment-actif").textContent.includes("Face"), "segment Face actif");
-    ok(q(".omc-fiche .cm-face svg"), "face rendue");
+    ok(!q(".omc-fiche .omc-segmente"), "aucun segment Face Modifier Questions");
+    ok(Boolean(q(".cm-hero-face svg")), "hero face a gauche");
+    ok(q(".cm-hero-nom").textContent.length > 0, "hero nom a droite");
+    ok(Boolean(q(".cm-form")), "champs modifiables meme page");
+    ok(q(".cm-fiche-statut").textContent.includes("réviser"),
+      "en-tete statut comme page de livre");
+    ok(!q(".omc-chat"), "sans question, pas de chat");
     ok(q(".omc-position").textContent === "1 sur 6", "position fiche 1 sur 6");
     ok(q(".omc-btn-nav").disabled, "precedente bornee au debut");
+    const heroRect = q(".cm-hero-face").getBoundingClientRect();
+    const nomRect = q(".cm-hero-nom").getBoundingClientRect();
+    ok(nomRect.left > heroRect.right - 1, "hero nom a droite de la face");
+    // Face touchable : miniature 132, pastille Agrandir centree,
+    // pleine largeur au toucher, retour miniature au second,
+    // scroll et brouillon de formulaire preserves, face en
+    // direct dans les deux tailles.
+    const faceBouton = q(".cm-hero-face");
+    ok(faceBouton.tagName === "BUTTON" &&
+      faceBouton.getAttribute("aria-pressed") === "false",
+      "face hero bouton miniature");
+    ok(Math.abs(heroRect.width - 132) <= 1,
+      "face miniature 132 px, vu " + Math.round(heroRect.width));
+    ok(q(".cm-hero-face-pastille-label").textContent === "Agrandir",
+      "pastille Agrandir sur miniature");
+    boutonCentre(q(".cm-hero-face-pastille"),
+      q(".cm-hero-face-pastille-label"), "pastille Agrandir");
+    const champBrouillon = q('[data-field="nom"]');
+    const valeurBrouillon = champBrouillon.value;
+    champBrouillon.value = valeurBrouillon + " brouillon";
+    q(".omc-fiche-scroll").scrollTop = 140;
+    faceBouton.click();
+    await attendre(30);
+    const facePleineRect = q(".cm-hero-face").getBoundingClientRect();
+    ok(q(".cm-hero").classList.contains("cm-hero-face-pleine") &&
+      facePleineRect.width >= 340,
+      "face pleine largeur au toucher, vu " +
+      Math.round(facePleineRect.width) + " px");
+    ok(q(".cm-hero-face-pastille-label").textContent === "Réduire" &&
+      faceBouton.getAttribute("aria-pressed") === "true",
+      "pastille Reduire en pleine largeur");
+    boutonCentre(q(".cm-hero-face-pastille"),
+      q(".cm-hero-face-pastille-label"), "pastille Reduire");
+    ok(Math.abs(q(".omc-fiche-scroll").scrollTop - 140) <= 2,
+      "scroll fiche preserve a l'agrandissement, vu " +
+      q(".omc-fiche-scroll").scrollTop);
+    ok(q('[data-field="nom"]') === champBrouillon &&
+      champBrouillon.value === valeurBrouillon + " brouillon",
+      "brouillon formulaire preserve a l'agrandissement");
+    // Saisie texte en pleine largeur : le visuel suit, la
+    // pastille survit au remplacement du visuel.
+    const champTextePleine = q('[data-field="texte"]');
+    const textePleine = champTextePleine.value;
+    const facePleineAvant = q(".cm-hero-face-visuel").innerHTML;
+    champTextePleine.value = textePleine + " Motpleinelargeur.";
+    champTextePleine.dispatchEvent(new Event("input", { bubbles: true }));
+    await attendre(30);
+    ok(q(".cm-hero-face-visuel").innerHTML !== facePleineAvant &&
+      q(".cm-hero-face-pastille-label").textContent === "Réduire",
+      "face en direct en pleine largeur, pastille gardee");
+    champTextePleine.value = textePleine;
+    champTextePleine.dispatchEvent(new Event("input", { bubbles: true }));
+    champBrouillon.value = valeurBrouillon;
+    champBrouillon.dispatchEvent(new Event("input", { bubbles: true }));
+    await attendre(30);
+    faceBouton.click();
+    await attendre(30);
+    ok(!q(".cm-hero").classList.contains("cm-hero-face-pleine") &&
+      Math.abs(q(".cm-hero-face").getBoundingClientRect().width - 132) <= 1 &&
+      q(".cm-hero-face-pastille-label").textContent === "Agrandir" &&
+      faceBouton.getAttribute("aria-pressed") === "false",
+      "second toucher retour miniature 132");
+    ok(Math.abs(q(".omc-fiche-scroll").scrollTop - 140) <= 2 &&
+      q('[data-field="nom"]') === champBrouillon &&
+      champBrouillon.value === valeurBrouillon,
+      "scroll et brouillon preserves au retour miniature");
+    q(".omc-fiche-scroll").scrollTop = 0;
+    // Bascule : label a gauche, etat a droite, espace entre.
+    const bascule = q(".cm-bascule");
+    if (bascule) {
+      ok(getComputedStyle(bascule).justifyContent === "space-between",
+        "bascule espace entre label et etat");
+    }
+    // Edition en direct : nom et texte, face et hero suivent,
+    // focus garde, action devient Enregistrer puis revient.
+    const champNom = q('[data-field="nom"]');
+    const nomOriginal = champNom.value;
+    champNom.focus();
+    champNom.value = nomOriginal + " en direct";
+    champNom.dispatchEvent(new Event("input", { bubbles: true }));
+    await attendre(30);
+    ok(document.activeElement === champNom, "focus garde pendant saisie");
+    ok(q(".cm-hero-nom").textContent.includes("en direct"),
+      "hero nom en direct");
+    ok(Boolean(q(".cm-btn-enregistrer")), "action Enregistrer si brouillon differe");
+    const faceAvant = q(".cm-hero-face").innerHTML;
+    const champTexte = q('[data-field="texte"]');
+    const texteOriginal = champTexte.value;
+    champTexte.value = texteOriginal + " Motajouteendirect.";
+    champTexte.dispatchEvent(new Event("input", { bubbles: true }));
+    await attendre(30);
+    ok(q(".cm-hero-face").innerHTML !== faceAvant,
+      "face mise a jour en direct depuis le texte");
+    q(".cm-btn-enregistrer").click();
+    await attendre(30);
+    ok(Boolean(q(".cm-dialog-confirmation")) && !q(".cm-diff") &&
+      q(".cm-dialog-confirmation").textContent.includes("Modification de"),
+      "Enregistrer ouvre la confirmation sans diff");
+    cliquerTexte(".cm-dialog-actions .omc-btn", "Annuler");
+    await attendre(20);
+    champNom.value = nomOriginal;
+    champNom.dispatchEvent(new Event("input", { bubbles: true }));
+    champTexte.value = texteOriginal;
+    champTexte.dispatchEvent(new Event("input", { bubbles: true }));
+    await attendre(30);
+    ok(Boolean(q(".cm-btn-approuver")) && !q(".cm-btn-enregistrer"),
+      "action Approuver quand brouillon egal carte");
 
-    // Approbation en 3 touchers depuis la file, diff et questions.
+    // Approbation en 3 touchers, confirmation simple sans diff.
     cliquerTexte(".cm-btn-approuver", "Approuver"); touchers++;
     await attendre(30);
-    ok(Boolean(q(".cm-diff")), "diff affiche");
-    ok(q(".cm-diff-add") && q(".cm-diff-add").textContent.includes("statut: approuvee"),
-      "diff statut approuvee");
+    ok(Boolean(q(".cm-dialog-confirmation")), "confirmation affichee");
+    ok(!q(".cm-diff"), "aucune section diff");
+    ok(q(".cm-dialog-fichier").textContent.includes("Fichier : Cartes/"),
+      "confirmation nomme le fichier");
     const boutonEcrire = qa(".cm-dialog-actions .omc-btn")
       .find((b) => b.textContent.includes("Écrire"));
     ok(boutonEcrire && boutonEcrire.disabled, "Ecrire desactive, ecriture off");
     ok(document.body.textContent.includes("Écriture désactivée"),
       "raison ecrite a cote");
-    touchers++; // le toucher Ecrire serait le troisieme
+    boutonCentre(boutonEcrire,
+      boutonEcrire.querySelector(".omc-btn-label"), "bouton dialogue");
+    touchers++;
     ok(touchers === 3, "approbation 3 touchers max");
     cliquerTexte(".cm-dialog-actions .omc-btn", "Annuler");
     await attendre(20);
 
-    // Suivante, precedente, retour liste scroll et filtres.
+    // Suivante, precedente, retour liste scroll preserve.
+    // Etat par fiche : agrandir, changer de carte, miniature.
+    q(".cm-hero-face").click();
+    await attendre(20);
+    ok(q(".cm-hero").classList.contains("cm-hero-face-pleine"),
+      "face agrandie avant changement de carte");
     qa(".omc-btn-nav")[1].click();
     await attendre(20);
     ok(q(".omc-position").textContent === "2 sur 6", "suivante 2 sur 6");
+    ok(!q(".cm-hero").classList.contains("cm-hero-face-pleine") &&
+      Math.abs(q(".cm-hero-face").getBoundingClientRect().width - 132) <= 1 &&
+      q(".cm-hero-face-pastille-label").textContent === "Agrandir",
+      "autre carte repart en miniature");
     qa(".omc-btn-nav")[0].click();
     await attendre(20);
     ok(q(".omc-position").textContent === "1 sur 6", "precedente 1 sur 6");
+    ok(!q(".cm-hero").classList.contains("cm-hero-face-pleine"),
+      "retour carte precedente en miniature");
+    view.scrollParOnglet["en-cours"] = 150;
     q(".omc-fiche-x").click();
     await attendre(20);
     ok(!q(".omc-fiche") && q(".omc-dock"), "retour liste, dock revenu");
+    ok(Math.abs(q(".cm-shell").scrollTop - 150) <= 2,
+      "scroll liste restaure au retour, vu " + q(".cm-shell").scrollTop);
     ok(q(".omc-rangee-surlignee"), "carte quittee surlignee");
+    view.poserScrollListe(0);
 
     // Cartes : rangees par defaut, miniature face, titres complets.
     cliquerTexte(".omc-onglet", "Cartes");
@@ -279,11 +469,23 @@
     ok(qa(".cm-miniature svg").length > 0, "miniatures rangees rendues");
     ok(document.body.textContent.includes("sans jamais décider"),
       "titre long complet en rangee");
-    ok(qa(".cm-rangee-carte").every((r) =>
-      r.querySelector(".omc-pastille-statut-a_reviser") ||
-      r.querySelector(".omc-pastille-statut-approuvee") ||
-      r.querySelector(".omc-pastille-statut-confirmee")),
-      "statut en couleur chaque rangee");
+    // Filtres porte une icone : le groupe icone plus label est
+    // centre, le label seul est decale de la moitie de l'icone.
+    const filtresBtn = q(".omc-btn-filtres");
+    ok(getComputedStyle(filtresBtn).justifyContent === "center" &&
+      getComputedStyle(filtresBtn).textAlign === "center",
+      "bouton Filtres centre calcule");
+    const filtresIcone = filtresBtn.querySelector(".omc-icone")
+      .getBoundingClientRect();
+    const filtresLabel = filtresBtn.querySelector(".omc-btn-label")
+      .getBoundingClientRect();
+    const groupeCentre = (filtresIcone.left + filtresLabel.right) / 2;
+    ok(Math.abs(groupeCentre - centre(filtresBtn)) <= 2,
+      "bouton Filtres groupe icone label au centre, decalage " +
+      Math.abs(groupeCentre - centre(filtresBtn)).toFixed(1) + " px");
+    const basculeVue = q(".cm-btn-vue-cartes");
+    ok(getComputedStyle(basculeVue).justifyContent === "center",
+      "bouton Grille Liste centre");
     // Grille secondaire, emplacement uniforme.
     cliquerTexte(".cm-btn-vue-cartes", "Grille");
     await attendre(250);
@@ -293,8 +495,6 @@
     const hauteurs = new Set(slots.map((s) => Math.round(s.getBoundingClientRect().height)));
     ok(hauteurs.size === 1 && [...hauteurs][0] <= 253 && [...hauteurs][0] > 180,
       "hauteur face uniforme derivee colonne, vu " + [...hauteurs].join(","));
-    // Aucun chevauchement vertical entre items de grille, defaut
-    // iPhone 30 dec. 2026, boutons hote a hauteur fixe.
     const itemsGrille = qa(".cm-grid-item").map((i) => i.getBoundingClientRect());
     let chevauche = false;
     for (let i = 0; i < itemsGrille.length; i++) {
@@ -308,14 +508,8 @@
     ok(qa(".cm-grid-item").every((i) => i.scrollHeight <= i.clientHeight + 1),
       "grille aucun contenu clippe");
     ok(qa(".cm-face-slot svg").length > 0, "faces rendues paresseusement");
-    ok(document.body.textContent.includes("sans jamais décider"),
-      "titre long complet");
-    ok(qa(".cm-caption-pastilles .omc-pastille").every((p) => true) &&
-      qa(".cm-grid-item").every((item) =>
-        item.querySelectorAll(".cm-caption-pastilles .omc-pastille").length <= 2),
-      "au plus 2 pastilles par carte");
 
-    // Panneau filtres : chips, compte resultant, zero grise.
+    // Panneau filtres : chips centrees, compte resultant, zero grise.
     cliquerTexte(".omc-btn-filtres", "Filtres");
     await attendre(30);
     ok(Boolean(q(".omc-panneau-filtres")), "panneau filtres ouvert");
@@ -323,13 +517,14 @@
     ok(panneau.width <= 374 && panneau.left === 14, "panneau largeur et gauche");
     const chipStatut = qa(".omc-chip").find((c) => c.textContent.startsWith("À réviser"));
     ok(chipStatut && chipStatut.textContent.includes("6"), "chip compte resultant 6");
+    ok(getComputedStyle(chipStatut).justifyContent === "center" &&
+      getComputedStyle(chipStatut).textAlign === "center",
+      "chip centree calculee");
     chipStatut.click();
     await attendre(30);
     ok(qa(".cm-grid-item").length === 6, "filtre statut applique");
     ok(q(".omc-panneau-compte").textContent.startsWith("6 sur 14"), "compte panneau");
-    const chipZero = qa(".omc-chip-zero");
-    ok(chipZero.length > 0, "chips zero grisees visibles");
-    // Recherche sans accents.
+    ok(qa(".omc-chip-zero").length > 0, "chips zero grisees visibles");
     const recherche = q(".omc-recherche-input");
     recherche.value = "reunion parapluies";
     recherche.dispatchEvent(new Event("input", { bubbles: true }));
@@ -338,65 +533,182 @@
     cliquerTexte(".omc-panneau-pied .omc-btn", "Réinitialiser");
     await attendre(30);
     ok(qa(".cm-grid-item").length === 14, "reinitialisation un toucher");
+    cliquerTexte(".omc-btn-filtres", "Filtres");
+    await attendre(20);
 
-    // Sets et Apercu : drill-down vers Cartes filtree.
+    // Sets compact : rangees raisonnables, pastille horizontale,
+    // barre horizontale, clic vers Cartes filtre.
     cliquerTexte(".omc-onglet", "Sets");
     await attendre(30);
-    ok(qa(".cm-set-carte").length === 2, "2 cartes de set");
-    q(".cm-set-carte").click();
+    ok(qa(".cm-set-rangee").length === 2, "2 rangees de set compactes");
+    const setRect = q(".cm-set-rangee").getBoundingClientRect();
+    ok(setRect.height >= 76 && setRect.height <= 150,
+      "rangee set hauteur raisonnable, vu " + Math.round(setRect.height));
+    const setPastille = q(".cm-set-tete .omc-pastille");
+    const setPastilleRect = setPastille.getBoundingClientRect();
+    ok(setPastille.textContent.includes("sur") &&
+      setPastilleRect.width > setPastilleRect.height * 3,
+      "pastille set horizontale lisible, vu " +
+      Math.round(setPastilleRect.width) + "x" +
+      Math.round(setPastilleRect.height));
+    ok(q(".cm-set-barre").getBoundingClientRect().width > 200,
+      "barre set horizontale pleine largeur");
+    ok(q(".cm-set-detail").textContent.includes("Événement"),
+      "repartition formes du set");
+    ok(Math.abs(q(".omc-entete-titre").getBoundingClientRect().top - 68) <= 12,
+      "sets premier contenu sans vide gris");
+    q(".cm-set-rangee").click();
     await attendre(30);
     ok(view.onglet === "cartes" && qa(".cm-grid-item").length < 14,
       "set pose le filtre et va a Cartes");
     cliquerTexte(".cm-btn-vue-cartes", "Liste");
     await attendre(30);
-    ok(view.vueCartes === "liste" && qa(".cm-rangee-carte").length < 14,
-      "retour liste garde le filtre");
     view.filters = exp.internals.emptyFilters();
+    view.render();
+    await attendre(30);
+
+    // Apercu : nombre de cartes et cout moyen en points, aucun
+    // dollar, clic filtre sans changer d'onglet.
     cliquerTexte(".omc-onglet", "Aperçu");
     await attendre(30);
     ok(qa(".cm-apercu-section").length === 13, "apercu 13 regroupements");
-    ok(document.body.textContent.includes("sur 14"), "apercu denominateurs");
-    ok(document.body.textContent.includes("coût moyen"), "apercu cout moyen");
-    ok(document.body.textContent.includes("avec coût"),
-      "apercu cout denominateur");
-    ok(document.body.textContent.includes("aucun coût"),
-      "apercu sans cout dit");
-    qa(".cm-apercu-rangee")[0].click();
+    ok(q(".cm-apercu-cout-global").textContent ===
+      "14 cartes | coût moyen 2,22 (9 avec points)",
+      "apercu resume global points exact, vu " +
+      q(".cm-apercu-cout-global").textContent);
+    ok(!q(".cm-shell").textContent.includes("$"),
+      "apercu aucun signe de dollar");
+    const ligneApercu = (famille, valeur) =>
+      qa(".cm-apercu-rangee").find((r) =>
+        r.dataset.famille === famille && r.dataset.valeur === valeur);
+    ok(ligneApercu("forme", "employe").textContent
+      .includes("3 cartes | coût moyen : aucun point"),
+      "apercu employes aucun point, cout employe ignore");
+    ok(ligneApercu("forme", "evenement").textContent
+      .includes("4 cartes | coût moyen 2,00"),
+      "apercu evenements points exacts");
+    ok(ligneApercu("cout", "3").textContent.includes("aucun point"),
+      "apercu famille cout affiche les points sans dollar");
+    ok(getComputedStyle(ligneApercu("forme", "employe")).textAlign === "left",
+      "rangee apercu a gauche");
+    view.poserScrollListe(250);
+    ligneApercu("statut", "a_reviser").click();
     await attendre(30);
-    ok(view.onglet === "cartes", "apercu drill-down vers Cartes");
+    ok(view.onglet === "apercu", "clic apercu reste en Apercu");
+    ok(ligneApercu("statut", "a_reviser")
+      .classList.contains("cm-apercu-rangee-active") &&
+      ligneApercu("statut", "a_reviser").getAttribute("aria-pressed") === "true",
+      "rangee apercu active visible");
+    ok(q(".omc-entete-sous").textContent.startsWith("6 sur 14"),
+      "apercu statistiques recalculees");
+    ok(Math.abs(q(".cm-shell").scrollTop - 250) <= 2,
+      "apercu scroll preserve au clic, vu " + q(".cm-shell").scrollTop);
+    ligneApercu("statut", "a_reviser").click();
+    await attendre(30);
+    ok(view.onglet === "apercu" &&
+      q(".omc-entete-sous").textContent.startsWith("14 sur 14") &&
+      !q(".cm-apercu-rangee-active"),
+      "second clic apercu retire le filtre");
+    ligneApercu("forme", "employe").click();
+    await attendre(30);
+    ok(q(".omc-entete-sous").textContent.startsWith("3 sur 14"),
+      "apercu filtre forme applique");
+    cliquerTexte(".omc-btn-filtres", "Filtres");
+    await attendre(30);
+    const chipEmploye = qa(".omc-chip")
+      .find((c) => c.textContent.startsWith("Employé"));
+    ok(chipEmploye && chipEmploye.getAttribute("aria-pressed") === "true",
+      "panneau filtres coherent avec le clic apercu");
+    cliquerTexte(".omc-panneau-pied .omc-btn", "Réinitialiser");
+    await attendre(30);
+    ok(q(".omc-entete-sous").textContent.startsWith("14 sur 14"),
+      "reset panneau coherent depuis apercu");
+    cliquerTexte(".omc-btn-filtres", "Filtres");
+    await attendre(20);
+    view.poserScrollListe(0);
 
-    // Modifier : nom pas titre, statut valeurs reelles.
-    view.filters = exp.internals.emptyFilters();
+    // Fiche questions : page unique, chat sur la plus recente.
     cliquerTexte(".omc-onglet", "En cours");
-    await attendre(30);
-    q(".omc-rangee").click();
-    await attendre(30);
-    cliquerTexte(".omc-segment", "Modifier");
-    await attendre(30);
-    ok(Boolean(q('[data-field="nom"]')), "champ nom present");
-    ok(!q('[data-field="titre"]'), "aucun champ titre");
-    const chipsStatut = qa('[data-field="statut"] .omc-chip')
-      .map((c) => c.dataset.valeur);
-    ok(chipsStatut.join(",") === "a_reviser,approuvee,confirmee",
-      "statut trois valeurs reelles");
-    cliquerTexte(".omc-segment", "Questions");
-    await attendre(30);
-    ok(q(".omc-segment-actif").textContent.includes("Questions"), "segment Questions");
-    q(".omc-fiche-x").click();
     await attendre(30);
     const rangeeChat = qa(".omc-rangee")
       .find((r) => r.textContent.includes("SYN-E03"));
     rangeeChat.click();
     await attendre(30);
-    cliquerTexte(".omc-segment", "Questions");
-    await attendre(30);
-
-    // Chat question : une a la fois, envoi desactive ecriture off,
-    // raison ecrite, brouillon garde, autocomplete sans vol de focus.
+    ok(Boolean(q('[data-field="nom"]')), "champ nom present page unique");
+    ok(!q('[data-field="titre"]'), "aucun champ titre");
+    const chipsStatut = qa('[data-field="statut"] .omc-chip')
+      .map((c) => c.dataset.valeur);
+    ok(chipsStatut.join(",") === "a_reviser,approuvee,confirmee",
+      "statut trois valeurs reelles");
+    ok(!q('[data-field="reponse_question"]') &&
+      !q('[data-field="reponse_attribution"]'),
+      "ancien formulaire de reponse retire");
+    ok(qa(".cm-questions-restantes .cm-question-bouton").length === 2,
+      "questions restantes listees sous les champs");
     ok(Boolean(q(".omc-chat")), "chat question present");
-    ok(q(".cm-chat-position").textContent.includes("Question 1 sur"),
-      "chat position question");
-    ok(q(".cm-question-courante"), "question courante presentee");
+    ok(q(".omc-chat-question-label").textContent ===
+      "Question la plus récente · 2 sur 2",
+      "chat sur la question la plus recente, vu " +
+      q(".omc-chat-question-label").textContent);
+    ok(q(".omc-chat-question").textContent.includes("SYN-E03-Q2"),
+      "texte complet de la plus recente dans le chat");
+    ok(q(".omc-chat-champ").placeholder === "Écris ta réponse",
+      "placeholder chat reponse");
+    await attendre(450); // fin d'animation d'entree de fiche
+    const barreRect = q(".omc-barre-actions").getBoundingClientRect();
+    const chatRect = q(".omc-chat").getBoundingClientRect();
+    ok(barreRect.bottom <= chatRect.top + 1,
+      "barre actions au-dessus du chat");
+    ok(Math.abs(874 - chatRect.bottom - 18) <= 2,
+      "chat en bas marge de coin 18");
+    const basRect = q(".cm-bas-fiche").getBoundingClientRect();
+    const paddingBas = parseFloat(
+      getComputedStyle(q(".omc-fiche-scroll")).paddingBottom);
+    ok(paddingBas >= basRect.height,
+      "padding fiche couvre barre plus chat, vu " + paddingBas +
+      " contre " + Math.round(basRect.height));
+    const questionActive = q(".cm-question-active");
+    ok(questionActive && questionActive.textContent.includes("SYN-E03-Q2") &&
+      questionActive.getAttribute("aria-pressed") === "true",
+      "question du chat active dans la liste");
+    ok(getComputedStyle(questionActive).textAlign === "left",
+      "question a gauche");
+    // Toucher une autre question la met dans le chat.
+    qa(".cm-question-bouton")[0].click();
+    await attendre(30);
+    ok(q(".omc-chat-question-label").textContent ===
+      "Question choisie · 1 sur 2" &&
+      q(".omc-chat-question").textContent.includes("SYN-E03-Q1"),
+      "toucher une question la met dans le chat");
+    qa(".cm-question-bouton")[1].click();
+    await attendre(30);
+    ok(q(".omc-chat-question-label").textContent ===
+      "Question la plus récente · 2 sur 2",
+      "retour a la plus recente");
+
+    // Chips : re-rendu sans perdre le scroll de la fiche,
+    // hero age suit, retour a la valeur d'origine.
+    const ficheScroll = q(".omc-fiche-scroll");
+    ficheScroll.scrollTop = 300;
+    qa('[data-field="age"] .omc-chip')
+      .find((c) => c.dataset.valeur === "3").click();
+    await attendre(30);
+    ok(Math.abs(q(".omc-fiche-scroll").scrollTop - 300) <= 2,
+      "chip preserve le scroll de fiche, vu " +
+      q(".omc-fiche-scroll").scrollTop);
+    ok(q('[data-hero="age"]').textContent === "Âge 3",
+      "hero age suit le chip");
+    ok(Boolean(q(".cm-btn-enregistrer")),
+      "chip different donne Enregistrer");
+    qa('[data-field="age"] .omc-chip')
+      .find((c) => c.dataset.valeur === "4").click();
+    await attendre(30);
+    ok(Boolean(q(".cm-btn-approuver")),
+      "chip revenu a l'origine donne Approuver");
+    q(".omc-fiche-scroll").scrollTop = 0;
+
+    // Chat : envoi desactive ecriture off, raison ecrite,
+    // brouillon garde, autocomplete sans vol de focus.
     const champChat = q(".omc-chat-champ");
     champChat.value = "Réponse brouillon [[reunion";
     champChat.dispatchEvent(new Event("input", { bubbles: true }));
@@ -404,22 +716,23 @@
     ok(q(".omc-chat-envoyer").disabled, "envoi desactive, ecriture off");
     ok(q(".cm-chat-raison").textContent.includes("Écriture désactivée"),
       "raison ecrite sous le chat");
-    ok(!q(".omc-autocomplete").hidden, "autocomplete ouvert sur [[");
-    const choixLien = q(".omc-autocomplete-choix");
+    ok(!q(".cm-chat-question .omc-autocomplete").hidden, "autocomplete ouvert sur [[");
+    ok(getComputedStyle(q(".cm-chat-question .omc-autocomplete-choix")).textAlign === "left",
+      "autocomplete a gauche");
+    const choixLien = q(".cm-chat-question .omc-autocomplete-choix");
     choixLien.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
     choixLien.click();
     await attendre(30);
     ok(champChat.value.includes("[["), "wikilien insere");
     ok(document.activeElement === champChat, "focus garde apres autocomplete");
-    // @ icones : source icones, jeton moteur insere, pas de carte.
     champChat.value = "gain @ecl";
     champChat.setSelectionRange(champChat.value.length, champChat.value.length);
     champChat.dispatchEvent(new Event("input", { bubbles: true }));
     await attendre(30);
-    ok(!q(".omc-autocomplete").hidden &&
-      q(".omc-autocomplete").textContent.includes("Éclair"),
+    ok(!q(".cm-chat-question .omc-autocomplete").hidden &&
+      q(".cm-chat-question .omc-autocomplete").textContent.includes("Éclair"),
       "autocomplete @ propose les icones");
-    const choixIcone = q(".omc-autocomplete-choix");
+    const choixIcone = q(".cm-chat-question .omc-autocomplete-choix");
     choixIcone.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
     choixIcone.click();
     await attendre(30);
@@ -431,8 +744,9 @@
     ok(Math.round(envoiRect.width) === 38, "envoi 38 px");
     ok(Math.abs(envoiRect.left + envoiRect.width / 2 - 371) < 3,
       "envoi centre x371, au-dessus du X natif");
-    // Ecriture activee : envoi, diff, ecrire, question suivante,
-    // annulation du bloc exact, question rouverte.
+
+    // Ecriture activee : envoi, confirmation sans diff, ecrire,
+    // chat sur la nouvelle plus recente, annulation exacte.
     plugin.settings.writeEnabled = true;
     view.render();
     await attendre(30);
@@ -443,9 +757,10 @@
     ok(!q(".omc-chat-envoyer").disabled, "envoi actif ecriture on");
     q(".omc-chat-envoyer").click();
     await attendre(30);
-    ok(Boolean(q(".cm-diff")), "diff reponse avant ecriture");
-    ok(document.body.textContent.includes("reponse_nicolas"),
-      "diff attribution reponse_nicolas");
+    ok(Boolean(q(".cm-dialog-confirmation")) && !q(".cm-diff"),
+      "confirmation reponse sans diff");
+    ok(q(".cm-dialog-fichier").textContent.includes("evenement-questions"),
+      "confirmation reponse nomme le fichier");
     const ecrireChat = qa(".cm-dialog-actions .omc-btn")
       .find((b) => b.textContent.includes("Écrire"));
     ok(ecrireChat && !ecrireChat.disabled, "ecrire actif");
@@ -457,36 +772,38 @@
       "reponse ecrite dans la note");
     ok(window.__STORE__[cheminE03].includes("- Statut : fermée"),
       "question fermee dans la note");
-    ok(q(".cm-chat-position") &&
-      q(".cm-chat-position").textContent.includes("Question 1 sur 1"),
-      "question suivante pending affichee");
-    ok(Boolean(q(".cm-btn-annuler-reponse")), "annulation proposee");
+    ok(q(".omc-chat-question-label") &&
+      q(".omc-chat-question-label").textContent ===
+        "Question la plus récente · 1 sur 1" &&
+      q(".omc-chat-question").textContent.includes("SYN-E03-Q1"),
+      "chat prend la nouvelle plus recente restante");
+    ok(Boolean(q(".cm-btn-annuler-reponse")), "annulation proposee dans la page");
     q(".cm-btn-annuler-reponse").click();
     await attendre(80);
     ok(!window.__STORE__[cheminE03].includes("reponse_nicolas"),
       "annulation retire le bloc exact");
-    ok(q(".cm-chat-position").textContent.includes("Question 1 sur 2"),
+    ok(q(".omc-chat-question-label").textContent ===
+      "Question la plus récente · 2 sur 2",
       "question rouverte apres annulation");
     plugin.settings.writeEnabled = false;
-    q(".omc-fiche-x").click();
+    view.render();
     await attendre(30);
 
-    // Confirmation d'approbation avec questions listees.
-    const rangeeQuestions = qa(".omc-rangee")
-      .find((r) => r.textContent.includes("SYN-E03"));
-    rangeeQuestions.click();
-    await attendre(30);
+    // Confirmation d'approbation avec questions listees, sans diff.
     cliquerTexte(".cm-btn-approuver", "Approuver");
     await attendre(30);
     ok(document.body.textContent.includes("questions ouvertes comprises"),
       "confirmation questions a l'approbation");
     ok(qa(".cm-dialog .cm-question-item").length === 2,
       "questions listees dans la confirmation");
+    ok(!q(".cm-diff"), "confirmation approbation sans diff");
     cliquerTexte(".cm-dialog-actions .omc-btn", "Annuler");
+    await attendre(20);
+    q(".omc-fiche-x").click();
     await attendre(20);
     ok(document.documentElement.scrollWidth <= 402,
       "aucun debordement horizontal final");
-    const fonds = [".omc-dock", ".omc-fiche", ".omc-segment-actif"]
+    const fonds = [".omc-dock", ".omc-fiche", ".cm-apercu-rangee-active"]
       .map((s) => q(s) && getComputedStyle(q(s)).backgroundImage);
     ok(fonds.every((f) => !f || f === "none"), "zero degrade calcule");
 

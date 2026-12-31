@@ -93,11 +93,10 @@ async function main() {
     ["sets", "?vue=sets"],
     ["apercu", "?vue=apercu"],
     ["fiche", "?vue=fiche"],
-    ["modifier", "?vue=modifier"],
-    ["questions", "?vue=questions"],
-    ["chat", "?vue=chat"],
+    ["fiche-face-pleine", "?vue=fiche-face-pleine"],
+    ["fiche-question-chat", "?vue=fiche-question-chat"],
+    ["confirmation", "?vue=confirmation"],
     ["chat-clavier", "?vue=chat-clavier"],
-    ["diff", "?vue=diff"],
   ];
   const chrome = findChrome();
   const port = 9400 + Math.floor(Math.random() * 400);
@@ -132,12 +131,17 @@ async function main() {
     const loaded = cdp.once("Page.loadEventFired");
     await cdp.send("Page.navigate", { url: harnais + "?test=1" });
     await Promise.race([loaded, sleep(6000)]);
-    await sleep(2500);
-    const evaluation = await cdp.send("Runtime.evaluate", {
-      expression: "document.getElementById('resultats').textContent",
-      returnByValue: true,
-    });
-    const texte = evaluation.result.value || "";
+    let texte = "";
+    for (let i = 0; i < 40; i++) {
+      await sleep(500);
+      const evaluation = await cdp.send("Runtime.evaluate", {
+        expression: "document.getElementById('resultats').textContent",
+        returnByValue: true,
+      });
+      texte = evaluation.result.value || "";
+      if (texte.includes("TOUT PASSE") || texte.includes("ECHECS") ||
+          texte.includes("ERREUR")) break;
+    }
     console.log(texte);
     fs.writeFileSync(path.join(sortie, "assertions.txt"), texte + "\n");
     cdp.close();

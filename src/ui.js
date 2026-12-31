@@ -14,21 +14,24 @@
  * Les composants d'interface viennent des modules partages
  * debugues dans l'explorateur de lectures, jamais reimplementes
  * ici : dock onglets et rangee utilitaire, panneau filtres a
- * chips, rangees liste, fiche fixe et segmente a pastille
- * glissante, barre chat au pouce, autocomplete wikiliens,
+ * chips, rangees liste, fiche fixe, barre chat au pouce,
+ * autocomplete wikiliens,
  * ecriture chirurgicale et garde d'empreinte, chrome natif au
  * geste complet, icones et moteur de filtres. Ce fichier ne
  * garde que le metier cartes : vues Apercu, Cartes, Sets et En
  * cours (a droite, vue d'ouverture, aucune barre Filtres),
  * champs selon la forme, vocabulaire, questions pending,
- * diff et approbation, chargeur d'assets du vault. Palette
+ * confirmation et approbation, chargeur d'assets du vault.
+ * Palette
  * orange et vert foret sur anthracite par les variables --omc-*
  * de commun.css, data-omc-palette="cartes" sur la racine de la
  * vue, zero degrade, titres complets, face pure sans zone
  * tactile.
  *
- * Garanties : approbation depuis la fiche seulement, diff et
- * confirmation avant ecriture, empreinte SHA-256 anti ecrasement,
+ * Garanties : approbation depuis la fiche seulement,
+ * confirmation simple avant ecriture (le diff se voit dans
+ * GitHub, demande 31 dec. 2026), empreinte SHA-256 anti
+ * ecrasement,
  * brouillon conserve en conflit, ecriture chirurgicale des seuls
  * champs modifies, attribution jamais reecrite, ecriture
  * desactivee par defaut. Aucun champ titre, aucun champ chantier :
@@ -760,9 +763,10 @@ const FAMILLES_FILTRES = [
     values: (card) => [asText(card.passif) || "sans"] },
 ];
 
-// Le champ cout reel du frontmatter, porte par les employes
-// seulement dans le corpus actuel. Absent ou illisible vaut null,
-// jamais zero invente.
+// Le champ cout reel du frontmatter, porte par les employes.
+// Il sert a la famille de filtre Cout et a la fiche, jamais a
+// l'Apercu : le cout moyen de l'Apercu, ce sont des points
+// d'action, rappel de Nicolas le 31 dec. 2026.
 function coutCarte(card) {
   if (!card || card.cout === undefined || card.cout === null ||
       card.cout === "") return null;
@@ -770,9 +774,19 @@ function coutCarte(card) {
   return Number.isFinite(nombre) ? nombre : null;
 }
 
-function statsCout(cards) {
-  const avec = cards.map(coutCarte).filter((cout) => cout !== null);
-  const somme = avec.reduce((total, cout) => total + cout, 0);
+// Points d'action d'une carte, champ points_action. Zero est
+// une vraie valeur, absent ou illisible vaut null, jamais zero
+// invente.
+function pointsCarte(card) {
+  if (!card || card.points_action === undefined ||
+      card.points_action === null || card.points_action === "") return null;
+  const nombre = Number(card.points_action);
+  return Number.isFinite(nombre) ? nombre : null;
+}
+
+function statsPoints(cards) {
+  const avec = cards.map(pointsCarte).filter((points) => points !== null);
+  const somme = avec.reduce((total, points) => total + points, 0);
   return {
     n: avec.length,
     somme,
@@ -780,12 +794,18 @@ function statsCout(cards) {
   };
 }
 
-// Cout moyen affiche avec son denominateur, virgule francaise.
-// Sans aucun cout, on le dit au lieu d'inventer un chiffre.
-function formatCoutMoyen(stats) {
-  if (!stats || !stats.n) return "coût moyen : aucun coût (0 carte)";
+// Resume Apercu : nombre de cartes, barre verticale, cout
+// moyen en points d'action, virgule francaise, aucun signe de
+// dollar. Denominateur honnete quand seul un sous-ensemble a
+// des points, aucun point dit tel quel.
+function formatResumeCout(total, stats) {
+  const cartes = total + (total === 1 ? " carte" : " cartes");
+  if (!stats || !stats.n) return cartes + " | coût moyen : aucun point";
   const moyenne = stats.moyenne.toFixed(2).replace(".", ",");
-  return "coût moyen " + moyenne + " $ (" + stats.n + " avec coût)";
+  const base = cartes + " | coût moyen " + moyenne;
+  return stats.n === total
+    ? base
+    : base + " (" + stats.n + " avec points)";
 }
 
 const moteurFiltres = FiltresPartages.createEngine(FAMILLES_FILTRES, texteRechercheCarte);
@@ -886,8 +906,9 @@ function fileRevision(cards) { return fileEnCours(cards); }
 
 // Agregations pour l'Apercu, calculees sur l'ensemble passe (les
 // cartes filtrees) : par valeur, nombre de cartes, denominateur
-// et cout moyen sur les seules cartes qui ont un cout, avec le
-// nombre de cartes a cout. Analogue livres : nombre et moyenne.
+// et cout moyen en points d'action sur les seules cartes qui
+// ont des points, avec leur nombre. Analogue livres : nombre
+// et moyenne.
 function agregations(cards) {
   const resultat = {};
   for (const famille of FAMILLES_FILTRES) {
@@ -895,14 +916,14 @@ function agregations(cards) {
     for (const valeur of moteurFiltres.options(cards, famille.key)) {
       const membres = cards.filter((card) =>
         (famille.values(card) || []).map(String).includes(String(valeur)));
-      const cout = statsCout(membres);
+      const points = statsPoints(membres);
       lignes.push({
         valeur,
         compte: membres.length,
         denominateur: cards.length,
-        coutN: cout.n,
-        coutSomme: cout.somme,
-        coutMoyen: cout.moyenne,
+        pointsN: points.n,
+        pointsSomme: points.somme,
+        coutMoyen: points.moyenne,
       });
     }
     resultat[famille.key] = lignes;
@@ -1381,7 +1402,7 @@ function setFrontmatterPiste(content, piste) {
  *           declencheuse, persistant, obligatoire, badge_creux,
  *           deblocage_dans_boite, choix_chantier, interets,
  *           projet_chemin, traits, stats_depart, porte, piste,
- *           texte, saveur, reponse }
+ *           texte, saveur }
  * Seules les cles presentes dans edits sont touchees. Aucun champ
  * titre n'est jamais ecrit : un edit titre est redirige vers nom.
  * Le statut doit etre une des trois valeurs reelles.
@@ -1445,83 +1466,7 @@ function buildUpdatedContent(card, edits) {
   if (demande.saveur !== undefined) {
     content = setSectionText(content, FLAVOR_HEADINGS, demande.saveur, "Saveur");
   }
-  if (demande.reponseChat && asText(demande.reponseChat.texte)) {
-    const resultat = buildReponseQuestion(content, card,
-      { texte: demande.reponseChat.question },
-      demande.reponseChat.texte, demande.reponseChat.date);
-    content = resultat.content;
-  } else if (demande.reponse && asText(demande.reponse.texte)) {
-    const reponse = demande.reponse;
-    const date = new Date().toISOString().slice(0, 10);
-    const questionPart = reponse.question ? " à « " + reponse.question + " »" : "";
-    const line =
-      "- " + date + " Réponse" + questionPart +
-      " (attribution : " + asText(reponse.attribution) + ") : " +
-      asText(reponse.texte).replace(/\s*\n\s*/g, " ");
-    content = appendDecision(content, line);
-    if (reponse.fermer && reponse.question) {
-      const fresh = parseCardContent(card.path, content);
-      content = closeQuestion(content, fresh, { texte: reponse.question });
-    }
-  }
   return content;
-}
-
-// ---------------------------------------------------------------------------
-// Diff ligne a ligne (LCS), affiche avant toute écriture.
-// ---------------------------------------------------------------------------
-
-function diffLines(before, after) {
-  const a = String(before).split(/\r?\n/);
-  const b = String(after).split(/\r?\n/);
-  if (a.length > 1500 || b.length > 1500) {
-    return [{ type: "info", text: "Diff trop grand pour être affiché ligne à ligne." }];
-  }
-  const dp = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const rows = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      rows.push({ type: "same", text: a[i] });
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      rows.push({ type: "del", text: a[i] });
-      i++;
-    } else {
-      rows.push({ type: "add", text: b[j] });
-      j++;
-    }
-  }
-  while (i < a.length) rows.push({ type: "del", text: a[i++] });
-  while (j < b.length) rows.push({ type: "add", text: b[j++] });
-  // Ne garder que les changements et deux lignes de contexte autour.
-  const keep = new Set();
-  rows.forEach((row, index) => {
-    if (row.type !== "same") {
-      for (let k = Math.max(0, index - 2); k <= Math.min(rows.length - 1, index + 2); k++) {
-        keep.add(k);
-      }
-    }
-  });
-  const out = [];
-  let skipped = false;
-  rows.forEach((row, index) => {
-    if (keep.has(index)) {
-      if (skipped) out.push({ type: "info", text: "Lignes inchangées masquées" });
-      skipped = false;
-      out.push(row);
-    } else {
-      skipped = true;
-    }
-  });
-  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1657,16 +1602,20 @@ function createPlugin(CoreInput, obsidianInput) {
       this.filters = emptyFilters();
       this.onglet = "en-cours"; // vue d'ouverture, a droite
       this.selectedPath = null;
-      this.segment = "face";
-      this.editing = false;
+      this.editing = false; // brouillon de fiche different de la carte
       this.contexte = null; // { type, liste: [paths] }
       this.panneauFiltres = false;
       this.scrollParOnglet = {};
       this.surlignePath = null;
-      this.brouillon = {}; // champs du formulaire, survit aux segments
+      this.brouillon = {}; // champs du formulaire de la page unique
       this.vueCartes = "liste"; // rangees par defaut, grille secondaire
       this.animerVue = true; // entree de vue au premier affichage
-      this.questionIndex = 0; // question pending affichee, une a la fois
+      // Question dans le chat : null vaut la plus recente pas
+      // repondue, derniere ouverte dans l'ordre de la note.
+      this.questionChoisie = null;
+      // Face du hero en pleine largeur, etat par fiche : toute
+      // autre carte ouverte repart en miniature.
+      this.facePleineLargeur = false;
       this.brouillonChat = {}; // reponses en cours, par carte et question
       this.derniereReponse = null; // pour l'annulation du bloc exact
       this.pendingWrite = null;
@@ -1713,6 +1662,7 @@ function createPlugin(CoreInput, obsidianInput) {
           this.contentEl.querySelector(".omc-dock"),
           this.contentEl.querySelector(".omc-utilitaire"),
         ],
+        scrollTop: () => this.scrollListe(),
         isBlocked: () => Boolean(this.pendingWrite || this.conflict ||
           (this.contentEl.ownerDocument.activeElement &&
             /^(INPUT|TEXTAREA|SELECT)$/.test(
@@ -1762,25 +1712,36 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     appliquerGeometrie() {
-      // Planchers Dynamic Island du module partage : contenu des
-      // y68, marge de coin 18, mesures bornees. La vue Card Maker
-      // vit dans une feuille Obsidian, pas en plein ecran comme
-      // l'iframe explorateur : si la feuille commence deja sous
-      // le chrome natif, la reserve tombe au plancher de 12 px
-      // au lieu de s'additionner. Captures iPhone 30 dec. 2026 :
-      // mesure prise avant layout, hautVue a zero, reserve pleine
-      // ajoutee au vrai haut de feuille, grand vide et en-tetes
-      // coupes. On remesure donc apres chaque rendu, deux frames.
+      // Shell fixe inset 0, comme la fiche : la vue liste occupe
+      // tout l'ecran, elle ne commence plus sous la feuille
+      // Obsidian avec un grand vide gris au-dessus du contenu,
+      // captures iPhone 31 dec. 2026. Reserve du haut a y68,
+      // sous la Dynamic Island, aucun controle essentiel dans
+      // la zone native, en-tete compacte des la reserve.
       const geo = ChromeNatifPartage.geometrieHaut({ telephone: true });
-      const hautVue = this.contentEl.getBoundingClientRect().top;
-      const cible = geo.reserveContenu + 10;
-      const reserve = Math.max(12, Math.min(cible, cible - hautVue));
+      const reserve = geo.reserveContenu;
       this.contentEl.style.setProperty("--cm-reserve-haut", reserve + "px");
       this.contentEl.style.setProperty("--omc-reserve-haut",
         reserve + "px");
       this.contentEl.style.setProperty("--omc-marge-coin",
         geo.margeCoin + "px");
       return reserve;
+    }
+
+    shellEl() {
+      return this.contentEl.querySelector(".cm-shell");
+    }
+
+    scrollListe() {
+      const shell = this.shellEl();
+      return shell ? shell.scrollTop : 0;
+    }
+
+    poserScrollListe(position) {
+      const shell = this.shellEl();
+      if (!shell) return;
+      if (this.chromeInterface) this.chromeInterface.ignoreScroll(400);
+      shell.scrollTop = position || 0;
     }
 
     appliquerGeometrieApresLayout() {
@@ -1836,6 +1797,13 @@ function createPlugin(CoreInput, obsidianInput) {
         this.observateurFaces.disconnect();
         this.observateurFaces = null;
       }
+      // Le shell fixe est recree a chaque rendu : garder le
+      // scroll de la liste et celui de la fiche, sinon chaque
+      // chip ou filtre ramene en haut. Les changements de carte
+      // ou d'onglet posent leur scroll apres le rendu.
+      const scrollListeAvant = this.scrollListe();
+      const ficheAvant = root.querySelector(".omc-fiche-scroll");
+      const scrollFicheAvant = ficheAvant ? ficheAvant.scrollTop : 0;
       root.innerHTML = "";
       const shell = h("div", "cm-shell omc" +
         (this.animerVue && !this.selectedPath ? " omc-vue-entre" : ""));
@@ -1861,9 +1829,18 @@ function createPlugin(CoreInput, obsidianInput) {
           actif.classList.contains("omc-chat-champ")) {
         shell.classList.add("omc-clavier-natif");
       }
-      if (this.pendingWrite) this.renderDiffConfirm(shell);
+      if (this.pendingWrite) this.renderConfirmation(shell);
       if (this.conflict) this.renderConflict(shell);
       if (this.chromeInterface) this.chromeInterface.apply();
+      if (scrollListeAvant) {
+        if (this.chromeInterface) this.chromeInterface.ignoreScroll(400);
+        shell.scrollTop = scrollListeAvant;
+      }
+      if (scrollFicheAvant) {
+        const ficheScroll = shell.querySelector(".omc-fiche-scroll");
+        if (ficheScroll) ficheScroll.scrollTop = scrollFicheAvant;
+      }
+      this.majHauteurBasFiche(shell);
       this.appliquerGeometrieApresLayout();
     }
 
@@ -1953,15 +1930,13 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     changerOnglet(key) {
-      this.scrollParOnglet[this.onglet] = this.contentEl.scrollTop;
+      this.scrollParOnglet[this.onglet] = this.scrollListe();
       if (key !== this.onglet) this.animerVue = true;
       this.onglet = key;
       this.panneauFiltres = false;
       if (this.chromeInterface) this.chromeInterface.show();
       this.render();
-      const scroll = this.scrollParOnglet[key] || 0;
-      if (this.chromeInterface) this.chromeInterface.ignoreScroll(400);
-      this.contentEl.scrollTop = scroll;
+      this.poserScrollListe(this.scrollParOnglet[key] || 0);
     }
 
     // -- Panneau filtres du module composants : chips
@@ -2044,12 +2019,11 @@ function createPlugin(CoreInput, obsidianInput) {
       const recherche = this.contentEl.querySelector(".omc-recherche-input");
       const focusRecherche = recherche && this.contentEl.ownerDocument.activeElement === recherche;
       const selection = focusRecherche ? recherche.selectionStart : null;
-      const scrollListe = this.contentEl.scrollTop;
+      const scrollListe = this.scrollListe();
       this.render();
       const nouveauCorps = this.contentEl.querySelector(".omc-panneau-corps");
       if (nouveauCorps) nouveauCorps.scrollTop = position;
-      if (this.chromeInterface) this.chromeInterface.ignoreScroll(400);
-      this.contentEl.scrollTop = scrollListe;
+      this.poserScrollListe(scrollListe);
       if (focusRecherche) {
         const nouvelle = this.contentEl.querySelector(".omc-recherche-input");
         if (nouvelle) {
@@ -2064,6 +2038,18 @@ function createPlugin(CoreInput, obsidianInput) {
     poserFiltreEtAllerCartes(key, valeur) {
       this.filters[key] = [String(valeur)];
       this.changerOnglet("cartes");
+    }
+
+    // Clic Apercu, demande 31 dec. 2026 : appliquer le filtre
+    // sans changer d'onglet. La valeur remplace celle de sa
+    // famille, second clic sur la meme rangee retire le filtre
+    // de la famille, statistiques recalculees, scroll garde
+    // par le rendu. Le panneau Filtres lit le meme etat.
+    basculerFiltreApercu(key, valeur) {
+      const actuel = this.filters[key] || [];
+      this.filters[key] = actuel.length === 1 &&
+        String(actuel[0]) === String(valeur) ? [] : [String(valeur)];
+      this.render();
     }
 
     // Observateur de rendu paresseux des faces, partage par les
@@ -2083,7 +2069,7 @@ function createPlugin(CoreInput, obsidianInput) {
                 slot.appendChild(this.renderFace(card));
               }
             }
-          }, { root: this.contentEl, rootMargin: "600px" })
+          }, { root: this.shellEl(), rootMargin: "600px" })
         : null;
       this.observateurFaces = observateur;
       return observateur;
@@ -2235,7 +2221,13 @@ function createPlugin(CoreInput, obsidianInput) {
       shell.appendChild(body);
     }
 
-    // -- Vue Sets : progression et repartition par set derive.
+    // -- Vue Sets : rangees compactes propres au metier cartes.
+    // La rangee liste partagee sans media ecrasait la pastille
+    // approuvees lettre par lettre et gonflait les rangees,
+    // capture 31 dec. 2026 : ici nom, repartition, barre de
+    // progression horizontale et compte approuvees lisible.
+    // Le clic continue d'aller en Cartes filtre, ce n'est pas
+    // l'Apercu.
     renderSets(shell) {
       const sets = setsResume(this.cards);
       this.entete(shell, "Sets", sets.length + " sets · " + this.cards.length + " cartes");
@@ -2247,36 +2239,38 @@ function createPlugin(CoreInput, obsidianInput) {
             Object.keys(FORMES_LABELS).indexOf(b[0]))
           .map(([forme, n]) => (FORMES_LABELS[forme] || forme) + " " + n)
           .join(" · ");
-        const carte = ComposantsPartages.rangeeListe({
-          document, icone: iconePartagee,
-          classe: "cm-set-carte",
-          titre: set.nom,
-          sous: formes +
-            (set.questions ? " · " + set.questions + " questions" : "") +
-            (set.aReviser ? " · " + set.aReviser + " à réviser" : ""),
-          pastilles: [{
-            label: set.approuvees + " sur " + set.total + " approuvées",
-            variante: "accent2",
-          }],
-          onClick: () => this.poserFiltreEtAllerCartes("set", set.nom),
-        });
-        // Barre de progression, metier sets, dans la zone texte
-        // de la rangee partagee.
+        const rangee = h("button", "cm-set-rangee");
+        rangee.type = "button";
+        rangee.dataset.set = set.nom;
+        rangee.setAttribute("aria-label",
+          "Ouvrir le set " + set.nom + " dans Cartes");
+        const tete = h("span", "cm-set-tete");
+        tete.appendChild(h("span", "cm-set-nom", set.nom));
+        tete.appendChild(ComposantsPartages.pastille(document,
+          set.approuvees + " sur " + set.total + " approuvées", "accent2"));
+        rangee.appendChild(tete);
+        rangee.appendChild(h("span", "cm-set-detail",
+          formes +
+          (set.questions ? " · " + set.questions + " questions" : "") +
+          (set.aReviser ? " · " + set.aReviser + " à réviser" : "")));
         const barre = h("span", "cm-barre cm-set-barre");
         const remplissage = h("span", "cm-barre-remplissage cm-barre-verte");
         remplissage.style.width =
           (set.total ? Math.round(100 * set.approuvees / set.total) : 0) + "%";
         barre.appendChild(remplissage);
-        carte.querySelector(".omc-rangee-texte").appendChild(barre);
-        body.appendChild(carte);
+        rangee.appendChild(barre);
+        rangee.addEventListener("click", () =>
+          this.poserFiltreEtAllerCartes("set", set.nom));
+        body.appendChild(rangee);
       }
       shell.appendChild(body);
     }
 
     // -- Vue Apercu : comme les livres, par regroupement le
-    // nombre de cartes et le cout moyen avec denominateur,
+    // nombre de cartes et le cout moyen en points d'action,
     // recalcules selon les filtres actifs. Toucher une rangee
-    // pose le filtre et bascule en Cartes.
+    // pose ou retire le filtre de sa famille sans changer
+    // d'onglet, rangee active visible.
     renderApercu(shell) {
       const filtrees = applyFilters(this.cards, this.filters);
       const counts = counters(filtrees);
@@ -2299,8 +2293,7 @@ function createPlugin(CoreInput, obsidianInput) {
         resume.appendChild(tuile);
       }
       resume.appendChild(h("div", "cm-apercu-cout-global",
-        formatCoutMoyen(statsCout(filtrees)) +
-        ", le champ coût ne vit que sur les employés"));
+        formatResumeCout(filtrees.length, statsPoints(filtrees))));
       body.appendChild(resume);
       const agregats = agregations(filtrees);
       const sections = [
@@ -2318,13 +2311,23 @@ function createPlugin(CoreInput, obsidianInput) {
         const section = h("section", "cm-apercu-section");
         section.appendChild(h("h3", "cm-section-title", label));
         for (const ligne of agregats[key].filter((l) => l.compte > 0)) {
-          const row = h("button", "cm-apercu-rangee");
+          const actif = (this.filters[key] || []).length === 1 &&
+            String(this.filters[key][0]) === String(ligne.valeur);
+          const row = h("button", "cm-apercu-rangee" +
+            (actif ? " cm-apercu-rangee-active" : ""));
           row.type = "button";
+          row.dataset.famille = key;
+          row.dataset.valeur = String(ligne.valeur);
+          row.setAttribute("aria-pressed", actif ? "true" : "false");
           const nom = (famille.labels && famille.labels[ligne.valeur]) ||
             (key === "age" && ligne.valeur !== "sans"
               ? "Âge " + ligne.valeur : ligne.valeur);
-          const gauche = h("span", "cm-apercu-gauche");
-          gauche.appendChild(h("span", "cm-apercu-nom", nom));
+          const tete = h("span", "cm-apercu-tete");
+          tete.appendChild(h("span", "cm-apercu-nom", nom));
+          tete.appendChild(h("span", "cm-apercu-resume-ligne",
+            formatResumeCout(ligne.compte,
+              { n: ligne.pointsN, moyenne: ligne.coutMoyen })));
+          row.appendChild(tete);
           const barre = h("span", "cm-barre cm-apercu-barre");
           const remplissage = h("span",
             "cm-barre-remplissage " +
@@ -2334,16 +2337,9 @@ function createPlugin(CoreInput, obsidianInput) {
             ? Math.min(100, Math.round(100 * ligne.compte / ligne.denominateur)) : 0;
           remplissage.style.width = proportion + "%";
           barre.appendChild(remplissage);
-          gauche.appendChild(barre);
-          row.appendChild(gauche);
-          const droite = h("span", "cm-apercu-droite");
-          droite.appendChild(h("span", "cm-apercu-compte",
-            ligne.compte + " sur " + ligne.denominateur));
-          droite.appendChild(h("span", "cm-apercu-cout",
-            formatCoutMoyen({ n: ligne.coutN, moyenne: ligne.coutMoyen })));
-          row.appendChild(droite);
+          row.appendChild(barre);
           row.addEventListener("click", () =>
-            this.poserFiltreEtAllerCartes(key, ligne.valeur));
+            this.basculerFiltreApercu(key, ligne.valeur));
           section.appendChild(row);
         }
         body.appendChild(section);
@@ -2351,34 +2347,37 @@ function createPlugin(CoreInput, obsidianInput) {
       shell.appendChild(body);
     }
 
-    // -- Fiche fixe : feuille pleine hauteur, segmenté toujours
-    // visible, dock retire, barre d'actions au pouce.
+    // -- Fiche fixe, page unique comme une page de livre,
+    // demande 31 dec. 2026 : plus de segments Face, Modifier,
+    // Questions. Hero face et identite, champs modifiables
+    // dessous dans la meme page, questions restantes dessous,
+    // chat en bas sur la question la plus recente pas
+    // repondue, barre d'actions au pouce au-dessus du chat.
     ouvrirFiche(path, contexte) {
-      this.scrollParOnglet[this.onglet] = this.contentEl.scrollTop;
+      this.scrollParOnglet[this.onglet] = this.scrollListe();
       this.selectedPath = path;
       this.contexte = contexte || { type: "filtre", liste: [path] };
-      this.segment = "face";
+      this.facePleineLargeur = false;
       this.editing = false;
       this.brouillon = {};
-      this.questionIndex = 0;
+      this.questionChoisie = null;
       this.panneauFiltres = false;
       this.render();
+      const ficheScroll = this.contentEl.querySelector(".omc-fiche-scroll");
+      if (ficheScroll) ficheScroll.scrollTop = 0;
     }
 
     fermerFiche() {
       const path = this.selectedPath;
       this.selectedPath = null;
-      this.segment = "face";
+      this.facePleineLargeur = false;
       this.editing = false;
       this.brouillon = {};
+      this.questionChoisie = null;
       this.surlignePath = path;
       this.render();
-      const scroll = this.scrollParOnglet[this.onglet] || 0;
-      if (this.chromeInterface) {
-        this.chromeInterface.show();
-        this.chromeInterface.ignoreScroll(400);
-      }
-      this.contentEl.scrollTop = scroll;
+      if (this.chromeInterface) this.chromeInterface.show();
+      this.poserScrollListe(this.scrollParOnglet[this.onglet] || 0);
       const win = this.contentEl.ownerDocument.defaultView;
       if (win) {
         win.setTimeout(() => {
@@ -2405,117 +2404,42 @@ function createPlugin(CoreInput, obsidianInput) {
       const cible = position.index + delta;
       if (cible < 0 || cible >= position.total) return;
       this.selectedPath = this.contexte.liste[cible];
-      this.segment = "face";
+      this.facePleineLargeur = false;
       this.editing = false;
       this.brouillon = {};
-      this.questionIndex = 0;
+      this.questionChoisie = null;
       this.render();
       const scrollFiche = this.contentEl.querySelector(".omc-fiche-scroll");
       if (scrollFiche) scrollFiche.scrollTop = 0;
     }
 
     renderFiche(shell, card) {
-      // Fiche fixe et segmente a pastille glissante du module
-      // composants, dock retire par omc-fiche-ouverte sur la
-      // racine, contenu des segments metier cartes.
+      // Fiche fixe du module composants sans segments : en-tete
+      // statut et X comme la page de livre, dock retire par
+      // omc-fiche-ouverte sur la racine, une seule page
+      // defilante, pile basse barre d'actions plus chat.
+      const statutBrouillon = this.brouillon.statut || card.statut;
       const fiche = ComposantsPartages.fiche({
         document, icone: iconePartagee,
+        classe: "cm-fiche-livre",
         ariaLabel: "Fiche " + (card.nom || card.id || ""),
-        sur: card.id || card.path,
-        titre: card.nom || card.titre || "",
-        pastille: {
-          label: STATUT_LABELS[card.statut] || card.statut || "Sans statut",
-          variante: "statut-" + (card.statut || "inconnu"),
-        },
+        sur: STATUT_LABELS[statutBrouillon] || statutBrouillon ||
+          "Sans statut",
+        titre: "",
         onFermer: () => this.fermerFiche(),
         fermerLabel: "Retour à la liste",
-        segments: {
-          choix: [
-            { key: "face", label: "Face" },
-            { key: "modifier", label: "Modifier" },
-            { key: "questions", label: "Questions",
-              badge: card.questionsOuvertes.length },
-          ],
-          actif: this.segment,
-          onChange: (key) => {
-            this.capturerBrouillon();
-            this.segment = key;
-            this.editing = key === "modifier";
-            this.render();
-          },
-        },
       });
+      const sur = fiche.querySelector(".omc-fiche-sur");
+      if (sur) sur.classList.add("cm-fiche-statut",
+        "cm-fiche-statut-" + (statutBrouillon || "inconnu"));
       const scroll = fiche.scroll;
       if (!this.plugin.settings.writeEnabled) {
         scroll.appendChild(h("div", "cm-banner",
-          "Écriture désactivée dans les réglages. Le brouillon et le diff restent " +
-          "possibles, rien ne sera écrit tant qu'elle n'est pas activée."));
+          "Écriture désactivée dans les réglages. Tu peux préparer " +
+          "tes modifications et tes réponses, rien ne sera écrit " +
+          "tant qu'elle n'est pas activée."));
       }
-      if (this.segment === "face") this.renderSegmentFace(scroll, card);
-      else if (this.segment === "modifier") scroll.appendChild(this.renderForm(card));
-      else this.renderSegmentQuestions(scroll, card);
-
-      if (this.segment === "questions" && card.questionsOuvertes.length > 0) {
-        fiche.appendChild(this.renderChatQuestion(card));
-      } else {
-        fiche.appendChild(this.renderBarreActions(card));
-      }
-      shell.appendChild(fiche);
-    }
-
-    renderSegmentFace(scroll, card) {
-      scroll.appendChild(this.renderFace(card));
-      const meta = h("dl", "cm-meta");
-      const ouiNon = (valeur) => valeur === undefined ? "" : valeur ? "oui" : "non";
-      const lignes = [
-        ["Statut", STATUT_LABELS[card.statut] || card.statut],
-        ["Set", card.set],
-        ["Forme", FORMES_LABELS[card.forme] || card.forme],
-        ["Âge", card.age !== "" && card.age != null ? String(card.age) : ""],
-        ["Chantiers", chantiersDerives(card).join(", ")],
-        ["Caractéristique", caracteristiques(card).join(", ")],
-        ["Points d'action", asText(card.points_action)],
-        ["Coût", asText(card.cout)],
-        ["Déblocage", card.deblocage],
-        ["Choix de chantier", asArray(card.choix_chantier).map(asText).join(", ")],
-        ["Chemin de projet", asArray(card.projet_chemin).map(asText).join(", ")],
-        ["Type de département", asText(card.departement_type)],
-        ["Intérêts", asArray(card.interets).map(asText).join(", ")],
-        ["Traits", asArray(card.traits).map(asText).join(", ")],
-        ["Passif", asText(card.passif)],
-        ["Ovales", asText(card.ovales)],
-        ["Persistant", ouiNon(card.persistant)],
-        ["Obligatoire", ouiNon(card.obligatoire)],
-        ["Badge creux", ouiNon(card.badge_creux)],
-        ["Déblocage dans la boîte", ouiNon(card.deblocage_dans_boite)],
-        ["Nombre de base", asText(card.nombre_base)],
-        ["Déclencheuse", asText(card.declencheuse)],
-        ["Fichier", card.path],
-      ];
-      for (const [label, valeur] of lignes) {
-        if (!valeur) continue;
-        meta.appendChild(h("dt", "", label));
-        meta.appendChild(h("dd", "", valeur));
-      }
-      scroll.appendChild(meta);
-    }
-
-    questionCourante(card) {
-      const n = card.questionsOuvertes.length;
-      if (!n) return null;
-      this.questionIndex = Math.max(0, Math.min(this.questionIndex, n - 1));
-      return card.questionsOuvertes[this.questionIndex];
-    }
-
-    cleBrouillonChat(card, question) {
-      return card.path + "|" + question.texte;
-    }
-
-    // Question pending presentee comme la question d'introspection
-    // des livres termines : une a la fois, ordre clair, les autres
-    // listees dessous pour basculer, reponse dans la boite de chat
-    // au bas de la fiche.
-    renderSegmentQuestions(scroll, card) {
+      scroll.appendChild(this.renderHero(card));
       if (this.derniereReponse && this.derniereReponse.path === card.path) {
         const bandeau = h("div", "cm-banner cm-banner-annuler");
         bandeau.appendChild(h("span", "",
@@ -2529,62 +2453,309 @@ function createPlugin(CoreInput, obsidianInput) {
         bandeau.appendChild(annuler);
         scroll.appendChild(bandeau);
       }
-      if (!card.questionsOuvertes.length) {
-        scroll.appendChild(h("div", "omc-vide",
-          "Aucune question pending sur cette carte."));
-        return;
+      scroll.appendChild(this.renderForm(card));
+      this.renderQuestionsRestantes(scroll, card);
+
+      const bas = h("div", "cm-bas-fiche");
+      bas.appendChild(this.renderBarreActions(card));
+      if (card.questionsOuvertes.length > 0) {
+        bas.appendChild(this.renderChatQuestion(card));
       }
-      const question = this.questionCourante(card);
-      const carte = h("section", "cm-question-courante");
-      carte.appendChild(h("div", "cm-question-label",
-        "Question pending " + (this.questionIndex + 1) + " sur " +
-        card.questionsOuvertes.length));
-      carte.appendChild(h("p", "cm-question-texte-grand", question.texte));
-      if (question.attribution) {
-        carte.appendChild(h("div", "cm-attribution",
-          "Source : " + question.attribution));
-      }
-      carte.appendChild(h("p", "cm-dialog-text",
-        "Répondre dans la boîte ci-dessous ferme cette question et " +
-        "enregistre la réponse dans la note, attribuée à Nicolas."));
-      scroll.appendChild(carte);
-      if (card.questionsOuvertes.length > 1) {
-        const liste = h("div", "cm-question-autres");
-        liste.appendChild(h("div", "cm-question-label", "Autres questions pending"));
-        card.questionsOuvertes.forEach((autre, index) => {
-          if (index === this.questionIndex) return;
-          const row = h("button", "cm-question-item cm-question-bouton");
-          row.type = "button";
-          row.appendChild(h("span", "cm-question-texte",
-            (index + 1) + ". " + autre.texte));
-          row.addEventListener("click", () => {
-            this.questionIndex = index;
-            this.render();
-          });
-          liste.appendChild(row);
-        });
-        scroll.appendChild(liste);
+      fiche.appendChild(bas);
+      shell.appendChild(fiche);
+    }
+
+    // Hauteur reelle de la pile basse, barre d'actions plus
+    // chat, posee en variable pour que le bas de la fiche ne
+    // passe jamais derriere le chat ni son envoi.
+    majHauteurBasFiche(racine) {
+      const fiche = (racine || this.contentEl)
+        .querySelector(".omc-fiche");
+      const bas = (racine || this.contentEl)
+        .querySelector(".cm-bas-fiche");
+      if (fiche && bas && bas.offsetHeight) {
+        fiche.style.setProperty("--cm-hauteur-bas",
+          bas.offsetHeight + "px");
       }
     }
 
+    // Hero comme la page de livre : face a gauche, nom, id,
+    // set, forme, age et points ou cout a droite. La face et
+    // les lignes se mettent a jour en direct depuis le
+    // brouillon, sans re-rendu qui perdrait focus ou scroll.
+    // Toucher la face l'agrandit en pleine largeur dans la
+    // meme page pour lire le texte avant d'approuver, second
+    // toucher la remet en miniature : bascule en place, aucun
+    // re-rendu, scroll et brouillon de formulaire intacts.
+    renderHero(card) {
+      const hero = h("section", "cm-hero" +
+        (this.facePleineLargeur ? " cm-hero-face-pleine" : ""));
+      const face = h("button", "cm-hero-face");
+      face.type = "button";
+      const visuel = h("span", "cm-hero-face-visuel");
+      visuel.appendChild(this.renderFace(this.carteBrouillon(card)));
+      face.appendChild(visuel);
+      const pastille = h("span", "cm-hero-face-pastille");
+      const pastilleLabel = h("span", "cm-hero-face-pastille-label");
+      pastille.appendChild(pastilleLabel);
+      face.appendChild(pastille);
+      const poserEtatFace = () => {
+        const pleine = this.facePleineLargeur;
+        hero.classList.toggle("cm-hero-face-pleine", pleine);
+        pastilleLabel.textContent = pleine ? "Réduire" : "Agrandir";
+        face.setAttribute("aria-pressed", pleine ? "true" : "false");
+        face.setAttribute("aria-label", pleine
+          ? "Réduire la face de la carte"
+          : "Agrandir la face de la carte");
+      };
+      poserEtatFace();
+      face.addEventListener("click", () => {
+        this.facePleineLargeur = !this.facePleineLargeur;
+        poserEtatFace();
+      });
+      hero.appendChild(face);
+      const infos = h("div", "cm-hero-infos");
+      const nom = h("div", "cm-hero-nom",
+        this.brouillon.nom !== undefined ? this.brouillon.nom
+          : card.nom || card.titre || "");
+      nom.dataset.hero = "nom";
+      infos.appendChild(nom);
+      const ligne = (cle, texte, classe) => {
+        const element = h("div", "cm-hero-ligne" +
+          (classe ? " " + classe : ""), texte || "");
+        element.dataset.hero = cle;
+        if (!texte) element.style.display = "none";
+        infos.appendChild(element);
+        return element;
+      };
+      ligne("id-set", [card.id, card.set].filter(Boolean).join(" · "),
+        "cm-hero-accent");
+      ligne("forme", FORMES_LABELS[card.forme] || card.forme);
+      ligne("age", this.texteHeroAge(card));
+      ligne("points-cout", this.texteHeroPointsCout(card));
+      ligne("chantiers", chantiersDerives(card).join(", "));
+      ligne("caracteristique", caracteristiques(card).join(", "));
+      ligne("fichier", card.path, "cm-hero-fichier");
+      hero.appendChild(infos);
+      return hero;
+    }
+
+    texteHeroAge(card) {
+      const age = this.brouillon.age !== undefined
+        ? this.brouillon.age : card.age;
+      return age === "" || age === null || age === undefined
+        ? "" : "Âge " + age;
+    }
+
+    texteHeroPointsCout(card) {
+      const points = this.brouillon.points_action !== undefined
+        ? this.brouillon.points_action : card.points_action;
+      if (points !== undefined && points !== null && points !== "") {
+        return points + " points d'action";
+      }
+      const cout = this.brouillon.cout !== undefined
+        ? this.brouillon.cout : card.cout;
+      if (cout !== undefined && cout !== null && cout !== "") {
+        return "Coût " + cout + " $";
+      }
+      return "";
+    }
+
+    // Carte d'apercu du brouillon, pour la face en direct :
+    // seuls les champs du formulaire sont appliques sur une
+    // copie, la carte lue n'est jamais touchee.
+    carteBrouillon(card) {
+      const copie = Object.assign({}, card);
+      const b = this.brouillon;
+      const nombre = (field) => {
+        if (b[field] === undefined) return;
+        copie[field] = b[field] === "" ? "" : Number(b[field]);
+      };
+      if (b.nom !== undefined) { copie.nom = b.nom; copie.titre = b.nom; }
+      if (b.statut !== undefined) copie.statut = b.statut;
+      if (b.age !== undefined) copie.age = b.age;
+      if (b.deblocage !== undefined) copie.deblocage = b.deblocage;
+      nombre("points_action");
+      nombre("cout");
+      nombre("ovales");
+      nombre("nombre_base");
+      if (b.choix_chantier !== undefined) {
+        copie.choix_chantier = asArray(b.choix_chantier).slice();
+      }
+      if (b.tag !== undefined) {
+        const valeur = asArray(b.tag).map(asText).filter(Boolean);
+        copie.tag = valeur.length === 1 ? valeur[0] : valeur;
+      }
+      for (const field of ["persistant", "obligatoire", "badge_creux",
+          "deblocage_dans_boite"]) {
+        if (b[field] !== undefined) copie[field] = Boolean(b[field]);
+      }
+      if (b.projet_chemin !== undefined) {
+        copie.projet_chemin = String(b.projet_chemin).split(",")
+          .map((part) => part.trim()).filter(Boolean);
+      }
+      if (b.departement_type !== undefined) {
+        copie.departement_type = b.departement_type;
+      }
+      if (b.interets !== undefined) {
+        copie.interets = asArray(b.interets).slice();
+      }
+      if (b.traits !== undefined) {
+        copie.traits = String(b.traits).split(/\r?\n/)
+          .map((part) => part.trim()).filter(Boolean);
+      }
+      if (b.passif !== undefined) copie.passif = b.passif;
+      const stats = Object.assign({}, card.stats_depart || {});
+      let statsChangees = false;
+      for (const caracteristique of CARACTERISTIQUES) {
+        const field = "stats_depart." + caracteristique;
+        if (b[field] !== undefined) {
+          stats[caracteristique] = b[field] === "" ? "" : Number(b[field]);
+          statsChangees = true;
+        }
+      }
+      if (statsChangees) copie.stats_depart = stats;
+      if (b["porte.caracteristique"] !== undefined ||
+          b["porte.minimum"] !== undefined) {
+        copie.porte = {
+          caracteristique: b["porte.caracteristique"],
+          minimum: b["porte.minimum"] === "" ? ""
+            : Number(b["porte.minimum"]),
+        };
+      }
+      const pisteActuelle = asArray(card.piste);
+      if (pisteActuelle.length) {
+        copie.piste = pisteActuelle.map((etape, index) => ({
+          moment: b["piste." + index + ".moment"] !== undefined
+            ? b["piste." + index + ".moment"] : etape.moment,
+          eclairs: b["piste." + index + ".eclairs"] !== undefined
+            ? Number(b["piste." + index + ".eclairs"]) : etape.eclairs,
+        }));
+      }
+      if (b.declencheuse !== undefined) copie.declencheuse = b.declencheuse;
+      if (b.texte !== undefined) { copie.texte = b.texte; copie._texte = b.texte; }
+      if (b.saveur !== undefined) {
+        copie.saveur = b.saveur; copie._saveur = b.saveur;
+      }
+      return copie;
+    }
+
+    // Mise a jour en direct apres saisie texte : face du hero,
+    // lignes du hero et action principale, sans re-rendu de la
+    // page, focus et scroll intacts.
+    majBrouillonFiche() {
+      const card = this.selectedCard();
+      if (!card) return;
+      this.editing = Object.keys(this.extraireEdits(card)).length > 0;
+      // Seul le visuel est remplace, la pastille Agrandir ou
+      // Reduire survit a la saisie, dans les deux tailles.
+      const visuel = this.contentEl.querySelector(".cm-hero-face-visuel");
+      if (visuel) {
+        visuel.innerHTML = "";
+        visuel.appendChild(this.renderFace(this.carteBrouillon(card)));
+      }
+      const majLigne = (cle, texte) => {
+        const element = this.contentEl.querySelector(
+          '[data-hero="' + cle + '"]');
+        if (!element) return;
+        element.textContent = texte || "";
+        element.style.display = texte ? "" : "none";
+      };
+      majLigne("nom", this.brouillon.nom !== undefined
+        ? this.brouillon.nom : card.nom || card.titre || "");
+      majLigne("age", this.texteHeroAge(card));
+      majLigne("points-cout", this.texteHeroPointsCout(card));
+      const bas = this.contentEl.querySelector(".cm-bas-fiche");
+      const ancienne = bas && bas.querySelector(".omc-barre-actions");
+      if (bas && ancienne) {
+        bas.replaceChild(this.renderBarreActions(card), ancienne);
+        this.majHauteurBasFiche();
+      }
+    }
+
+    // Question dans le chat : la plus recente pas repondue,
+    // derniere ouverte dans l'ordre de la note, sauf choix
+    // explicite en touchant une autre question de la liste.
+    questionCourante(card) {
+      const questions = card.questionsOuvertes;
+      if (!questions.length) return null;
+      if (this.questionChoisie) {
+        const choisie = questions.find((q) =>
+          q.texte === this.questionChoisie);
+        if (choisie) return choisie;
+      }
+      return questions[questions.length - 1];
+    }
+
+    cleBrouillonChat(card, question) {
+      return card.path + "|" + question.texte;
+    }
+
+    // Questions restantes listees sous les champs : toucher
+    // une question la met dans le chat, celle du chat est
+    // visiblement active.
+    renderQuestionsRestantes(scroll, card) {
+      if (!card.questionsOuvertes.length) return;
+      const courante = this.questionCourante(card);
+      const section = h("section", "cm-questions-restantes");
+      section.appendChild(h("h3", "cm-section-title",
+        "Questions restantes · " + card.questionsOuvertes.length));
+      card.questionsOuvertes.forEach((question, index) => {
+        const active = courante && question.texte === courante.texte;
+        const row = h("button", "cm-question-item cm-question-bouton" +
+          (active ? " cm-question-active" : ""));
+        row.type = "button";
+        row.dataset.question = question.texte;
+        row.setAttribute("aria-pressed", active ? "true" : "false");
+        row.appendChild(h("span", "cm-question-texte",
+          (index + 1) + ". " + question.texte));
+        if (question.attribution) {
+          row.appendChild(h("span", "cm-attribution",
+            "Source : " + question.attribution));
+        }
+        if (active) {
+          row.appendChild(h("span", "cm-question-dans-chat",
+            "Dans le chat ci-dessous"));
+        }
+        row.addEventListener("click", () => {
+          this.capturerBrouillon();
+          this.questionChoisie = question.texte;
+          this.render();
+        });
+        section.appendChild(row);
+      });
+      scroll.appendChild(section);
+    }
+
     // Boite de chat au pouce du module partage, pleine largeur,
+    // question la plus recente pas repondue dans la fenetre,
     // envoi qui ne vole jamais le focus, Entrée envoie et
     // Maj+Entrée garde le saut de ligne, brouillon par question
-    // conserve si l'envoi echoue ou si le diff est annule,
-    // autocomplete wikiliens du module partage sur [[ et @.
-    // L'envoi ne fait que proposer le diff, rien n'est ecrit
-    // sans confirmation, et il reste desactive avec sa raison
-    // ecrite tant que l'ecriture est desactivee par defaut.
-    // Le X natif du clavier compose avec le chat par la classe
-    // omc-clavier-natif posee au focus, envoi 38 empile au-dessus
-    // du X, aligne sur son centre, comme l'explorateur.
+    // conserve si l'envoi echoue ou si la confirmation est
+    // annulee, autocomplete wikiliens du module partage sur
+    // [[ et @. L'envoi propose la confirmation seulement, rien
+    // n'est ecrit sans elle, et il reste desactive avec sa
+    // raison ecrite tant que l'ecriture est desactivee par
+    // defaut. Le X natif du clavier compose avec le chat par
+    // la classe omc-clavier-natif posee au focus, envoi 38
+    // empile au-dessus du X, aligne sur son centre, comme
+    // l'explorateur.
     renderChatQuestion(card) {
       const question = this.questionCourante(card);
+      const index = card.questionsOuvertes.indexOf(question);
+      const total = card.questionsOuvertes.length;
+      const plusRecente = index === total - 1;
       const cle = this.cleBrouillonChat(card, question);
       const writeEnabled = this.plugin.settings.writeEnabled;
       const barre = ChatPartage.createBarreChat({
         document,
         classe: "cm-chat-question",
+        question: {
+          label: (plusRecente
+            ? "Question la plus récente · "
+            : "Question choisie · ") + (index + 1) + " sur " + total,
+          texte: question.texte,
+        },
         placeholder: "Écris ta réponse",
         disabled: !writeEnabled,
         labels: { envoyer: "Envoyer la réponse" },
@@ -2641,26 +2812,6 @@ function createPlugin(CoreInput, obsidianInput) {
       barre.setAttribute("aria-label", "Répondre à la question pending");
       this.barreChat = barre;
 
-      // Tete metier : precedente, position, suivante.
-      const tete = h("div", "cm-chat-tete");
-      const position = this.positionFiche();
-      const precedente = button("omc-btn-nav cm-btn-nav-petit", "",
-        () => this.allerCarteRelative(-1), "precedent");
-      precedente.setAttribute("aria-label", "Carte précédente");
-      precedente.disabled = !position || position.index === 0;
-      tete.appendChild(precedente);
-      tete.appendChild(h("span", "cm-chat-position",
-        "Question " + (this.questionIndex + 1) + " sur " +
-        card.questionsOuvertes.length +
-        (position ? " · carte " + (position.index + 1) + " sur " +
-          position.total : "")));
-      const suivante = button("omc-btn-nav cm-btn-nav-petit", "",
-        () => this.allerCarteRelative(1), "suivant");
-      suivante.setAttribute("aria-label", "Carte suivante");
-      suivante.disabled = !position || position.index >= position.total - 1;
-      tete.appendChild(suivante);
-      barre.insertBefore(tete, barre.querySelector(".omc-chat-ligne"));
-
       const raison = h("p", "cm-chat-raison",
         writeEnabled
           ? "Entrée envoie, Maj+Entrée garde le saut de ligne. [[ lie une carte, @ insère une icône."
@@ -2681,6 +2832,7 @@ function createPlugin(CoreInput, obsidianInput) {
         this.brouillonChat[cle] = barre.champ.value;
         const shell = this.contentEl.querySelector(".cm-shell");
         if (shell) shell.classList.add("omc-clavier-natif");
+        this.majHauteurBasFiche();
       });
       barre.champ.addEventListener("pointerdown", () => {
         const shell = this.contentEl.querySelector(".cm-shell");
@@ -2709,7 +2861,8 @@ function createPlugin(CoreInput, obsidianInput) {
 
     // Autocomplete partage parametre par declencheur : [[ les
     // cartes en wikilien, @ les icones en jeton moteur, creation
-    // d'icone sur le fly avec diff, jamais d'ecriture silencieuse.
+    // d'icone sur le fly avec confirmation, jamais d'ecriture
+    // silencieuse.
     installerAutocompleteCartesIcones(champ, conteneur, typesAutorises) {
       return AutocompletePartage.installerAutocomplete({
         champ,
@@ -2740,7 +2893,7 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     // Creation d'icone sur le fly : jeton insere tout de suite,
-    // enregistrement au manifeste seulement apres diff confirme
+    // enregistrement au manifeste seulement apres confirmation
     // et ecriture activee. SVG absent : entree nommee plus
     // fichier placeholder generique visible, a remplacer.
     async creerIcone(nom) {
@@ -2826,22 +2979,21 @@ function createPlugin(CoreInput, obsidianInput) {
       this.derniereReponse = null;
       new Notice("Réponse annulée, question rouverte.");
       await this.reload(true);
-      this.segment = "questions";
-      const relu = this.selectedCard();
-      if (relu) {
-        const index = relu.questionsOuvertes.findIndex((q) =>
-          q.texte === derniere.question);
-        if (index !== -1) this.questionIndex = index;
-      }
+      this.questionChoisie = derniere.question;
       this.render();
     }
 
+    // Barre d'actions au pouce : precedent, action principale,
+    // suivant, position. Action principale Enregistrer des que
+    // le brouillon differe de la carte, sinon Approuver, A
+    // reviser ou statut confirme desactive.
     renderBarreActions(card) {
       const position = this.positionFiche();
       let action;
-      if (this.segment === "modifier") {
-        action = { label: "Voir le diff", icone: "check",
-          classe: "cm-btn-diff", onClick: () => this.submitForm(card) };
+      if (Object.keys(this.extraireEdits(card)).length > 0) {
+        action = { label: "Enregistrer", icone: "check",
+          classe: "cm-btn-enregistrer",
+          onClick: () => this.submitForm(card) };
       } else if (card.statut === "a_reviser") {
         action = { label: "Approuver", icone: "check",
           classe: "cm-btn-approuver",
@@ -2879,7 +3031,11 @@ function createPlugin(CoreInput, obsidianInput) {
       this.proposeWrite(card, { statut }, label, statut === "approuvee");
     }
 
-    // -- Formulaire Modifier : champs selon la forme seulement.
+    // -- Champs modifiables de la page unique, selon la forme
+    // seulement. Saisie texte : face du hero et action
+    // principale mises a jour en direct, aucun re-rendu.
+    // Chips et bascules re-rendent, scroll de fiche preserve
+    // par render.
     fieldRow(label, input) {
       const row = h("label", "cm-field");
       row.appendChild(h("span", "cm-field-label", label));
@@ -2894,7 +3050,10 @@ function createPlugin(CoreInput, obsidianInput) {
       input.value = brouillon !== undefined ? brouillon
         : valeur === null || valeur === undefined ? "" : String(valeur);
       input.dataset.field = field;
-      input.addEventListener("input", () => { this.brouillon[field] = input.value; });
+      input.addEventListener("input", () => {
+        this.brouillon[field] = input.value;
+        this.majBrouillonFiche();
+      });
       return input;
     }
 
@@ -2904,7 +3063,10 @@ function createPlugin(CoreInput, obsidianInput) {
       input.value = brouillon !== undefined ? brouillon : valeur || "";
       input.rows = rows || 4;
       input.dataset.field = field;
-      input.addEventListener("input", () => { this.brouillon[field] = input.value; });
+      input.addEventListener("input", () => {
+        this.brouillon[field] = input.value;
+        this.majBrouillonFiche();
+      });
       const wrap = h("span", "cm-champ-wrap");
       wrap.appendChild(input);
       // @ icones seulement dans le Texte, seul champ rendu en
@@ -2917,8 +3079,7 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     // Chips de formulaire du module composants, choix unique ou
-    // multiple, etat dans le brouillon pour survivre aux
-    // changements de segment.
+    // multiple, etat dans le brouillon de la page unique.
     champChips(field, options, valeurInitiale, multiple) {
       const courant = this.brouillon[field] !== undefined
         ? this.brouillon[field]
@@ -2953,6 +3114,7 @@ function createPlugin(CoreInput, obsidianInput) {
               this.brouillon[field] === valeur && field === "age"
                 ? "" : valeur;
           }
+          this.capturerBrouillon();
           this.render();
         },
       });
@@ -2972,6 +3134,7 @@ function createPlugin(CoreInput, obsidianInput) {
       row.appendChild(h("span", "cm-bascule-etat", courant ? "oui" : "non"));
       row.addEventListener("click", () => {
         this.brouillon[field] = !this.brouillon[field];
+        this.capturerBrouillon();
         this.render();
       });
       return row;
@@ -3056,42 +3219,6 @@ function createPlugin(CoreInput, obsidianInput) {
       form.appendChild(this.fieldRow("Texte", this.champZone("texte", card.texte, 6)));
       form.appendChild(this.fieldRow("Saveur", this.champZone("saveur", card.saveur, 3)));
 
-      if (card.questionsOuvertes.length > 0) {
-        const box = h("section", "cm-answer");
-        box.appendChild(h("h4", "cm-section-title", "Répondre à une question ouverte"));
-        const select = h("select", "cm-input");
-        select.dataset.field = "reponse_question";
-        const none = h("option", "", "Choisir une question");
-        none.value = "";
-        select.appendChild(none);
-        for (const question of card.questionsOuvertes) {
-          const option = h("option", "", question.texte);
-          option.value = question.texte;
-          option.selected = this.brouillon.reponse_question === question.texte;
-          select.appendChild(option);
-        }
-        select.addEventListener("change", () => {
-          this.brouillon.reponse_question = select.value;
-        });
-        box.appendChild(this.fieldRow("Question", select));
-        box.appendChild(this.fieldRow("Réponse", this.champZone("reponse_texte", "", 3)));
-        box.appendChild(this.fieldRow(
-          "Attribution explicite, ajoutée dans Décisions",
-          this.champTexte("reponse_attribution", "")));
-        const closeRow = h("label", "cm-check");
-        const closeBox = h("input");
-        closeBox.type = "checkbox";
-        closeBox.dataset.field = "reponse_fermer";
-        closeBox.checked = Boolean(this.brouillon.reponse_fermer);
-        closeBox.addEventListener("change", () => {
-          this.brouillon.reponse_fermer = closeBox.checked;
-        });
-        closeRow.appendChild(closeBox);
-        closeRow.appendChild(h("span", "",
-          "Fermer cette question avec cette réponse, sinon elle reste ouverte"));
-        box.appendChild(closeRow);
-        form.appendChild(box);
-      }
       return form;
     }
 
@@ -3105,8 +3232,10 @@ function createPlugin(CoreInput, obsidianInput) {
       }
     }
 
-    submitForm(card) {
-      this.capturerBrouillon();
+    // Edits reels du brouillon contre la carte lue, seuls
+    // champs differents. Sert a l'action principale
+    // Enregistrer et a l'envoi du formulaire, meme calcul.
+    extraireEdits(card) {
       const b = this.brouillon;
       const edits = {};
       const texte = (field, actuel) => {
@@ -3131,7 +3260,7 @@ function createPlugin(CoreInput, obsidianInput) {
       if (b.statut !== undefined && b.statut !== card.statut) edits.statut = b.statut;
       if (b.age !== undefined) {
         const actuel = card.age === "" || card.age == null ? "" : String(card.age);
-        if (b.age !== actuel && b.age !== "") edits.age = b.age;
+        if (b.age !== actuel) edits.age = b.age;
       }
       texte("deblocage", card.deblocage);
       nombre("points_action", card.points_action);
@@ -3212,32 +3341,23 @@ function createPlugin(CoreInput, obsidianInput) {
       if (b.saveur !== undefined && b.saveur.trim() !== (card.saveur || "").trim()) {
         edits.saveur = b.saveur.trim();
       }
-      const reponseTexte = asText(b.reponse_texte);
-      if (reponseTexte) {
-        const question = asText(b.reponse_question);
-        const attribution = asText(b.reponse_attribution);
-        if (!question) {
-          new Notice("Choisissez la question à laquelle cette réponse se rattache.");
-          return;
-        }
-        if (!attribution) {
-          new Notice("Attribution explicite requise pour ajouter une réponse.");
-          return;
-        }
-        edits.reponse = {
-          question, texte: reponseTexte, attribution,
-          fermer: Boolean(b.reponse_fermer),
-        };
-      }
+      return edits;
+    }
+
+    submitForm(card) {
+      this.capturerBrouillon();
+      const edits = this.extraireEdits(card);
       if (Object.keys(edits).length === 0) {
         new Notice("Aucun changement à écrire.");
         return;
       }
       this.proposeWrite(card, edits,
-        "Modification de " + (card.nom || card.id || card.path), false);
+        "Modification de " + (card.nom || card.id || card.path),
+        edits.statut === "approuvee");
     }
 
-    // Diff et confirmation dans le meme dialogue : depuis la file,
+    // Confirmation simple, sans section diff, demande
+    // 31 dec. 2026 : il la voit dans GitHub. Depuis la file,
     // approuver prend trois touchers, rangée, Approuver, Écrire.
     proposeWrite(card, edits, label, approbation) {
       let newContent;
@@ -3250,8 +3370,9 @@ function createPlugin(CoreInput, obsidianInput) {
       this.proposeWriteContenu(card, newContent, label, approbation, null);
     }
 
-    // Meme diff et meme garde hash, contenu deja construit, par
-    // exemple la reponse chat avec son bloc exact a annuler.
+    // Meme confirmation et meme garde hash, contenu deja
+    // construit, par exemple la reponse chat avec son bloc
+    // exact a annuler.
     proposeWriteContenu(card, newContent, label, approbation, options) {
       if (newContent === card.rawContent) {
         new Notice("Aucun changement à écrire.");
@@ -3271,13 +3392,15 @@ function createPlugin(CoreInput, obsidianInput) {
       this.render();
     }
 
-    renderDiffConfirm(shell) {
+    renderConfirmation(shell) {
       const pending = this.pendingWrite;
       const overlay = h("div", "cm-overlay");
-      const dialog = h("div", "cm-dialog cm-dialog-wide");
+      const dialog = h("div", "cm-dialog cm-dialog-confirmation");
       dialog.setAttribute("role", "dialog");
       dialog.setAttribute("aria-modal", "true");
       dialog.appendChild(h("h3", "cm-section-title", pending.label));
+      dialog.appendChild(h("p", "cm-dialog-text cm-dialog-fichier",
+        "Fichier : " + pending.path));
       if (pending.approbation && pending.questions.length > 0) {
         dialog.appendChild(h("p", "cm-dialog-text",
           "Cette carte a encore " + pending.questions.length +
@@ -3290,14 +3413,6 @@ function createPlugin(CoreInput, obsidianInput) {
         }
         dialog.appendChild(liste);
       }
-      dialog.appendChild(h("p", "cm-dialog-text",
-        "Vérifiez le diff avant écriture dans " + pending.path + "."));
-      const diff = h("div", "cm-diff");
-      for (const row of diffLines(pending.baseContent, pending.newContent)) {
-        const sign = row.type === "add" ? "+ " : row.type === "del" ? "- " : "  ";
-        diff.appendChild(h("div", "cm-diff-line cm-diff-" + row.type, sign + row.text));
-      }
-      dialog.appendChild(diff);
       if (!this.plugin.settings.writeEnabled) {
         dialog.appendChild(h("p", "cm-banner",
           "Écriture désactivée dans les réglages : le bouton Écrire reste " +
@@ -3385,11 +3500,11 @@ function createPlugin(CoreInput, obsidianInput) {
         this.render();
         return;
       }
-      this.editing = false;
-      this.brouillon = {};
       new Notice("Écrit dans " + pending.path + ".");
-      // Reponse chat : on reste sur la carte, la question suivante
-      // pending prend la place, brouillon efface, annulation prete.
+      // Reponse chat : on reste sur la carte, le chat prend la
+      // nouvelle question la plus recente restante, brouillon
+      // de reponse efface, annulation prete, brouillon de
+      // formulaire conserve.
       if (pending.options && pending.options.type === "reponse") {
         this.derniereReponse = {
           path: pending.path,
@@ -3397,11 +3512,13 @@ function createPlugin(CoreInput, obsidianInput) {
           bloc: pending.options.bloc,
         };
         delete this.brouillonChat[pending.options.brouillonCle];
+        this.questionChoisie = null;
         await this.reload(true);
-        this.segment = "questions";
         this.render();
         return;
       }
+      this.editing = false;
+      this.brouillon = {};
       // Compteurs recalcules dans la meme session, avancement
       // automatique a la suivante en mode file.
       const position = this.positionFiche();
@@ -3409,12 +3526,15 @@ function createPlugin(CoreInput, obsidianInput) {
       await this.reload(true);
       if (enFile && position && position.index + 1 < position.total) {
         this.selectedPath = this.contexte.liste[position.index + 1];
-        this.segment = "face";
+        this.facePleineLargeur = false;
+        this.questionChoisie = null;
         this.render();
+        const ficheScroll = this.contentEl.querySelector(
+          ".omc-fiche-scroll");
+        if (ficheScroll) ficheScroll.scrollTop = 0;
       } else if (enFile) {
         this.fermerFiche();
       } else {
-        this.segment = "face";
         this.render();
       }
     }
@@ -3511,7 +3631,7 @@ function createPlugin(CoreInput, obsidianInput) {
         .setName("Écriture activée")
         .setDesc(
           "Désactivée par défaut. Quand elle est activée, approbations et modifications " +
-            "écrivent dans les notes apres diff et confirmation, avec contrôle d'empreinte."
+            "écrivent dans les notes apres confirmation, avec contrôle d'empreinte."
         )
         .addToggle((toggle) =>
           toggle.setValue(this.plugin.settings.writeEnabled).onChange(async (value) => {
@@ -4046,15 +4166,15 @@ module.exports = {
   counters,
   emptyFilters,
   buildUpdatedContent,
-  diffLines,
   sha256Hex,
   buildSheetHtml,
   chantiersDerives,
   fileRevision,
   fileEnCours,
   coutCarte,
-  statsCout,
-  formatCoutMoyen,
+  pointsCarte,
+  statsPoints,
+  formatResumeCout,
   buildReponseQuestion,
   retirerBlocExact,
   annulerReponseQuestion,

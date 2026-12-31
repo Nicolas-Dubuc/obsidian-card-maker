@@ -93,6 +93,24 @@ ok(mainSource.includes("IntersectionObserver"), "lazy face rendering");
 ok(mainSource.includes("En cours"), "en cours tab label");
 ok(!mainSource.includes('"Révision"'), "revision tab renamed");
 ok(stylesSource.includes(".cm-miniature"), "row miniature styles");
+// 0.5.3 : plus de section diff, shell fixe plein ecran, fiche
+// page unique, Sets compact, apercu actif, boutons centres.
+ok(!mainSource.includes("cm-diff") && !stylesSource.includes(".cm-diff") &&
+  !mainSource.includes("Voir le diff") && !mainSource.includes("diffLines"),
+  "aucune section diff dans le code");
+ok(mainSource.includes("Enregistrer") &&
+  mainSource.includes("Question la plus récente") &&
+  mainSource.includes("cm-bas-fiche") &&
+  mainSource.includes("cm-hero"),
+  "fiche page unique, chat plus recente, enregistrer");
+ok(stylesSource.includes("position: fixed;") &&
+  stylesSource.includes("inset: 0;") &&
+  stylesSource.includes(".cm-set-rangee") &&
+  stylesSource.includes(".cm-apercu-rangee-active"),
+  "shell fixe, sets compact, apercu actif");
+ok(!stylesSource.includes("text-align: inherit") &&
+  !stylesSource.includes("justify-content: inherit"),
+  "reset hote sans alignement inherit, boutons centres");
 ok(stylesSource.includes(".omc-chat-envoyer"), "chat send styles partages");
 ok(stylesSource.includes(".omc-clavier-natif") &&
   stylesSource.includes("width: 38px"),
@@ -217,40 +235,74 @@ for (const key of ["statut", "forme", "age", "chantier", "caracteristique", "que
 }
 ok(agregats.statut.reduce((s, l) => s + l.compte, 0) === cards.length,
   "statut aggregation sums to total");
-// Cout moyen par regroupement, denominateur affiche, aucun
-// chiffre invente : seuls les employes portent un cout.
+// Cout moyen Apercu en points d'action, demande 31 dec. 2026 :
+// moyenne du champ points_action sur les cartes qui en ont,
+// jamais le champ cout des employes, aucun signe de dollar,
+// denominateur honnete.
 const employes = cards.filter((c) => c.forme === "employe");
 ok(employes.every((c) => internals.coutCarte(c) !== null), "employes ont un cout");
 ok(cards.filter((c) => c.forme !== "employe")
   .every((c) => internals.coutCarte(c) === null), "autres formes sans cout");
-const statsGlobales = internals.statsCout(cards);
-ok(statsGlobales.n === employes.length, "cout n equals employes");
+ok(employes.every((c) => internals.pointsCarte(c) === null),
+  "employes sans points d'action");
+const avecPoints = cards.filter((c) => internals.pointsCarte(c) !== null);
+const statsGlobales = internals.statsPoints(cards);
+ok(statsGlobales.n === avecPoints.length, "points n equals cartes avec points");
 ok(Math.abs(statsGlobales.moyenne -
-  employes.reduce((somme, c) => somme + Number(c.cout), 0) / employes.length) < 1e-9,
-  "cout moyenne exacte");
-ok(internals.formatCoutMoyen(statsGlobales).includes("avec coût"),
-  "cout moyen denominateur affiche");
-ok(internals.formatCoutMoyen({ n: 0, moyenne: null }).includes("aucun coût"),
-  "cout moyen absent dit, pas invente");
+  avecPoints.reduce((somme, c) => somme + Number(c.points_action), 0) /
+    avecPoints.length) < 1e-9,
+  "points moyenne exacte");
+ok(internals.formatResumeCout(cards.length, statsGlobales) ===
+  "14 cartes | coût moyen 2,22 (9 avec points)",
+  "resume global exact, denominateur honnete");
+ok(internals.formatResumeCout(16, { n: 16, moyenne: 2.08 }) ===
+  "16 cartes | coût moyen 2,08", "resume complet sans denominateur");
+ok(internals.formatResumeCout(16, { n: 12, moyenne: 2.08 }) ===
+  "16 cartes | coût moyen 2,08 (12 avec points)",
+  "resume sous-ensemble avec points");
+ok(internals.formatResumeCout(24, { n: 0, moyenne: null }) ===
+  "24 cartes | coût moyen : aucun point", "resume aucun point dit");
+ok(internals.formatResumeCout(1, { n: 1, moyenne: 3 }) ===
+  "1 carte | coût moyen 3,00", "resume singulier");
+ok(internals.pointsCarte({ points_action: 0 }) === 0,
+  "zero point est une vraie valeur");
+ok(internals.pointsCarte({}) === null &&
+  internals.pointsCarte({ points_action: "abc" }) === null,
+  "points absents ou illisibles null");
 for (const key of familles) {
   for (const ligne of agregats[key]) {
     const membres = cards.filter((c) =>
       internals.FAMILLES_FILTRES.find((f) => f.key === key)
         .values(c).map(String).includes(String(ligne.valeur)));
     ok(ligne.compte === membres.length, "stats compte " + key + " " + ligne.valeur);
-    ok(ligne.coutN === membres.filter((c) => internals.coutCarte(c) !== null).length,
-      "stats coutN " + key + " " + ligne.valeur);
-    if (ligne.coutN === 0) ok(ligne.coutMoyen === null,
-      "stats coutMoyen null sans cout " + key);
-    else ok(Math.abs(ligne.coutMoyen - ligne.coutSomme / ligne.coutN) < 1e-9,
-      "stats coutMoyen " + key + " " + ligne.valeur);
+    ok(ligne.pointsN === membres.filter((c) => internals.pointsCarte(c) !== null).length,
+      "stats pointsN " + key + " " + ligne.valeur);
+    if (ligne.pointsN === 0) ok(ligne.coutMoyen === null,
+      "stats coutMoyen null sans points " + key);
+    else ok(Math.abs(ligne.coutMoyen - ligne.pointsSomme / ligne.pointsN) < 1e-9,
+      "stats coutMoyen points " + key + " " + ligne.valeur);
+    const resume = internals.formatResumeCout(ligne.compte,
+      { n: ligne.pointsN, moyenne: ligne.coutMoyen });
+    ok(!resume.includes("$"), "apercu sans dollar " + key + " " + ligne.valeur);
+    ok(resume.startsWith(ligne.compte + " carte"),
+      "apercu nombre de cartes " + key + " " + ligne.valeur);
   }
 }
 const ligneEmploye = agregats.forme.find((l) => l.valeur === "employe");
-ok(ligneEmploye.coutN === employes.length, "forme employe coutN complet");
+ok(ligneEmploye.pointsN === 0 && ligneEmploye.coutMoyen === null,
+  "forme employe aucun point, cout employe ignore");
+ok(internals.formatResumeCout(ligneEmploye.compte,
+  { n: ligneEmploye.pointsN, moyenne: ligneEmploye.coutMoyen }) ===
+  "3 cartes | coût moyen : aucun point", "employes resume aucun point");
 const ligneEvenement = agregats.forme.find((l) => l.valeur === "evenement");
-ok(ligneEvenement.coutN === 0 && ligneEvenement.coutMoyen === null,
-  "forme evenement sans cout");
+ok(ligneEvenement.pointsN === ligneEvenement.compte,
+  "forme evenement points complets");
+ok(internals.formatResumeCout(ligneEvenement.compte,
+  { n: ligneEvenement.pointsN, moyenne: ligneEvenement.coutMoyen }) ===
+  "4 cartes | coût moyen 2,00", "evenements resume exact");
+const ligneCout = agregats.cout.find((l) => l.valeur === "3");
+ok(ligneCout && ligneCout.pointsN === 0,
+  "famille cout affiche aussi les points, aucun point ici");
 ok(agregats.set.length === 2, "apercu par set");
 ok(agregats.departement.some((l) => l.valeur === "Demande" && l.compte === 1),
   "apercu par departement reel");
@@ -266,10 +318,31 @@ const original = fs.readFileSync(path.join(dir, "evenement-synthetique.md"), "ut
 const parsed = internals.parseCardContent("Cartes/evenement-synthetique.md", original);
 ok(internals.buildUpdatedContent(parsed, {}) === original, "no change round trip");
 const renomme = internals.buildUpdatedContent(parsed, { nom: "La réunion des parapluies rouges" });
-const lignesChangees = internals.diffLines(original, renomme)
-  .filter((row) => row.type === "add" || row.type === "del");
+// Lignes differentes entre deux contenus, comptees ici dans le
+// test : le plugin n'affiche plus de diff, la chirurgie se
+// prouve sur les fonctions de construction de contenu.
+function lignesDifferent(avant, apres) {
+  const a = avant.split("\n");
+  const b = apres.split("\n");
+  const compte = (lignes) => {
+    const map = new Map();
+    for (const ligne of lignes) map.set(ligne, (map.get(ligne) || 0) + 1);
+    return map;
+  };
+  const ca = compte(a);
+  const cb = compte(b);
+  const different = [];
+  for (const [ligne, n] of ca) {
+    for (let i = (cb.get(ligne) || 0); i < n; i++) different.push(ligne);
+  }
+  for (const [ligne, n] of cb) {
+    for (let i = (ca.get(ligne) || 0); i < n; i++) different.push(ligne);
+  }
+  return different;
+}
+const lignesChangees = lignesDifferent(original, renomme);
 ok(lignesChangees.length === 2, "nom change, one line");
-ok(lignesChangees.every((row) => row.text.startsWith("nom:")), "only nom line");
+ok(lignesChangees.every((ligne) => ligne.startsWith("nom:")), "only nom line");
 ok(!/^titre:/m.test(renomme), "no titre field created");
 const viaTitre = internals.buildUpdatedContent(parsed, { titre: "Autre nom" });
 ok(!/^titre:/m.test(viaTitre) && /^nom: Autre nom/m.test(viaTitre),
@@ -283,8 +356,7 @@ for (const statut of ["approuvee", "a_reviser", "confirmee"]) {
   const contenu = internals.buildUpdatedContent(parsed, { statut });
   ok(new RegExp("^statut: " + statut + "$", "m").test(contenu), "statut " + statut);
 }
-ok(!internals.diffLines(original, renomme).some((row) => row.text.includes("\u2026")),
-  "diff never uses an ellipsis sign");
+ok(!renomme.includes("\u2026"), "contenu jamais de points de suspension");
 
 // Champs selon la forme, ecriture chirurgicale imbriquee.
 const typeOriginal = fs.readFileSync(path.join(dir, "type-synthetique-2.md"), "utf8");
@@ -305,21 +377,6 @@ ok(/- moment: Avant\n    eclairs: 3/.test(typeModifie), "piste block write");
 ok(internals.buildUpdatedContent(typeParsed, {}) === typeOriginal,
   "type round trip identity");
 
-// Reponse a une question : attribution ajoutee, fermeture explicite.
-const repondu = internals.buildUpdatedContent(parsed, {
-  reponse: {
-    question: parsed.questionsOuvertes[0].texte,
-    texte: "Oui, ils comptent.",
-    attribution: "fixture",
-    fermer: true,
-  },
-});
-ok(repondu.includes("(attribution : fixture)"), "answer attribution written");
-ok(/- Statut : fermée/.test(repondu), "question closed explicitly");
-const relu = internals.parseCardContent("Cartes/evenement-synthetique.md", repondu);
-ok(relu.questionsOuvertes.length === parsed.questionsOuvertes.length - 1,
-  "closed question no longer open");
-
 // Reponse chat : bloc question reel, Statut ferme, puce Reponse,
 // bloc Decisions attribue, reste identique, annulation exacte.
 const chat = internals.buildReponseQuestion(original, parsed,
@@ -332,10 +389,9 @@ ok(chat.content.includes(chat.bloc), "chat bloc present");
 const reluChat = internals.parseCardContent(parsed.path, chat.content);
 ok(reluChat.questionsOuvertes.length === parsed.questionsOuvertes.length - 1,
   "chat question no longer pending");
-const diffChat = internals.diffLines(original, chat.content)
-  .filter((row) => row.type === "add" || row.type === "del");
-ok(diffChat.every((row) => !row.text.startsWith("nom:") &&
-  !row.text.startsWith("statut: a")), "chat diff surgical, frontmatter intact");
+const lignesChat = lignesDifferent(original, chat.content);
+ok(lignesChat.every((ligne) => !ligne.startsWith("nom:") &&
+  !ligne.startsWith("statut: a")), "chat surgical, frontmatter intact");
 const annule = internals.annulerReponseQuestion(chat.content,
   parsed.questionsOuvertes[0], chat.bloc);
 ok(annule !== null && !annule.includes("reponse_nicolas"), "undo removes bloc");
@@ -349,11 +405,7 @@ ok(internals.retirerBlocExact(chat.content, "bloc absent") === null,
 ok(internals.annulerReponseQuestion(chat.content,
   parsed.questionsOuvertes[0], chat.bloc + " modifié") === null,
   "undo refuses modified bloc");
-const viaEdits = internals.buildUpdatedContent(parsed, {
-  reponseChat: { question: parsed.questionsOuvertes[0].texte,
-    texte: "Réponse via edits.", date: "2026-12-30" },
-});
-ok(viaEdits.includes("Réponse via edits."), "reponseChat via buildUpdatedContent");
+ok(!("diffLines" in internals), "diffLines retire des exports");
 
 // Autocomplete wikiliens : cartes seulement, sans accents.
 const suggestions = internals.suggestionsLiens(cards, "reunion parapluies");

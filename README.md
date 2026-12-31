@@ -2,18 +2,21 @@
 
 Card Maker is an Obsidian plugin for people who design cards as Markdown
 notes, one note per card. Four tabs in a bottom glass dock organize the
-work: Aperçu (statistics by grouping, card counts and average cost
-with its denominator, drill down to filtered cards), Cartes (one row
+work: Aperçu (statistics by grouping, card count and average cost in
+action points, tapping a row filters in place), Cartes (one row
 per card with the card face as thumbnail, grid as a secondary view),
 Sets (progress per set) and En cours (cards to review plus cards with
 pending questions, no duplicates, rightmost and the opening view).
-Opening a card shows a fixed sheet with Face, Modifier and Questions
-segments, previous and next navigation, and an approve or send back
-action at thumb height. A pending question is shown one at a time
-with a chat box at the bottom of the sheet, Enter sends, and the
-answer is written into the note with explicit attribution, after a
-diff, only when writing is enabled in settings. The card face is rendered from the
-note data, and the same rendering is reused for an HTML sheet export.
+Opening a card shows one fixed page, like a book page: status and
+close at the top, the card face beside its name and identity, the
+editable fields below in the same page with the face updating live,
+the remaining questions below that, and a chat box at the bottom
+holding the most recent unanswered question, with previous, main
+action and next at thumb height above the chat. Enter sends the
+answer, and it is written into the note with explicit attribution,
+after a simple confirmation, only when writing is enabled in
+settings. The card face is rendered from the note data, and the same
+rendering is reused for an HTML sheet export.
 
 The plugin works on desktop and mobile. It makes no network calls: your
 notes stay in your vault.
@@ -114,7 +117,7 @@ question with `- Statut : ouverte` and `- Source :` bullets, and
   Default: `Cartes/assets`. Your design assets stay in your vault,
   the plugin ships no fonts or icons of its own.
 - **Écriture activée** (writing enabled): off by default. While it is off,
-  you can browse, draft edits and preview diffs, but nothing is written.
+  you can browse and draft edits and answers, but nothing is written.
 - **Quitter et panneau Git** (quit and Git panel): two commands,
   "Fermer Card Maker" and "Panneau de droite, onglet Git", that you can
   add to the native navigation bar in Settings, Interface, Navigation.
@@ -128,13 +131,17 @@ cards with pending questions, no duplicates, ordered by id, with your
 position in the queue and the card face as a row thumbnail. Cartes is
 one row per card by default, face thumbnail, full title, metadata and
 colored status, with a two column grid as a secondary view. Sets shows
-approval progress per set. Aperçu shows, per grouping (status, set,
-shape, age, workshop, department, characteristic, questions, action
-points, cost, passive, mandatory, persistent), the card count with its
-denominator and the average cost over the cards that carry a `cout`
-field, with that denominator too, computed on the currently filtered
-cards. Tapping a set or an Aperçu row sets that filter and jumps to
-Cartes.
+compact rows per set with shape counts, questions, cards to review, an
+approval progress bar and the approved count, and tapping a set jumps
+to Cartes filtered by that set. Aperçu shows, per grouping (status,
+set, shape, age, workshop, department, characteristic, questions,
+action points, cost, passive, mandatory, persistent), the card count
+and the average cost in action points over the cards that carry
+`points_action`, with that denominator when only a subset has points,
+computed on the currently filtered cards. Tapping an Aperçu row sets
+that filter for its family and stays in Aperçu with statistics
+recomputed and the row visibly active, tapping it again clears the
+family filter.
 
 Filters live in a panel that opens upward from the utility row: chip
 families (status, set, shape, age, workshop, characteristic, questions,
@@ -143,33 +150,39 @@ multi choice with OR inside a family and AND
 between families, plus search over name, id, text, flavor, tag and
 questions, accent and case insensitive. The count on a chip equals the
 resulting count if you toggle that chip. A tap on empty space toggles
-the dock and utility row, scrolling hides them, and the sheet removes
+the dock and utility row, scrolling hides them, and the card page removes
 the dock entirely.
 
-Approval is only possible from the full card sheet, never from the
+Approval is only possible from the full card page, never from the
 grid. From the queue it takes three taps: the row, Approuver, then
-Écrire in the confirmation dialog, which names any open questions and
-shows the diff. Approving writes `statut: approuvee`, sending back
+Écrire in the confirmation dialog, which names the file and any open
+questions. Approving writes `statut: approuvee`, sending back
 writes `statut: a_reviser`, and the queue advances to the next card in
 the same session with counters recomputed.
 
-Editing is form based, in the Modifier segment: opening a card shows the
-Face segment first, never the form by default, and there is no touch
-zone on the face at all. The form only shows fields relevant to the
-card shape, and irrelevant fields are never touched. It can also answer
-one open question: the answer is appended to the Decisions section with
-the explicit attribution you type, existing attributions are never
-rewritten, and the question is closed only if you tick the box that
-says so.
+Editing lives on the same page as the face: the hero shows the face
+beside the name, id, set, shape, age and action points or cost, the
+editable fields sit below, and the face updates live as you type or
+toggle, without losing focus or scroll. There is no touch zone on the
+face at all. The form only shows fields relevant to the card shape,
+and irrelevant fields are never touched. As soon as the draft differs
+from the card, the main thumb action becomes Enregistrer, otherwise
+it is Approuver, À réviser or the confirmed status. Remaining
+questions are listed under the fields, tapping one puts it in the
+chat, and answering through the chat closes that question and records
+the answer with explicit attribution, existing attributions never
+rewritten. The last answer can be undone from the page, which removes
+the exact block and reopens the question.
 
-Every write shows a line by line diff first and waits for your
-confirmation. Writes are surgical: only the fields and sections you
+Every write waits for your confirmation in a simple dialog, title,
+file and open question warning when approving, with no diff section.
+Writes are surgical: only the fields and sections you
 changed are touched, the rest of the note is copied as is. Before
 writing, the plugin re-reads the file and compares its SHA-256 hash with
 the version you were looking at. If the file changed in between, for
 example through sync or another edit, nothing is written and your draft
 is kept on screen so you can copy it and reapply it. While writing is
-disabled in settings, a banner says so on the sheet and the Écrire
+disabled in settings, a banner says so on the page and the Écrire
 button stays disabled with the reason written next to it.
 
 ## Shared modules
@@ -178,8 +191,7 @@ The whole mobile interface chrome is generic modules shared with a
 sibling plugin, debugged there first and consumed here rather than
 reimplemented: native chrome handling with the full gesture, the SVG
 icon family, the chip filter engine, the tab dock and utility row,
-the filter panel, list rows, the fixed sheet and sliding segmented
-control, the thumb chat bar, wikilink autocomplete, and surgical
+the filter panel, list rows, the fixed sheet, the thumb chat bar, wikilink autocomplete, and surgical
 writing with its hash guard. Eight modules live in `src/shared/` as a
 vendored copy of the utility repository
 `Nicolas-Dubuc/obsidian-iphone-utils`, pinned in `src/shared/VERSION`
@@ -192,7 +204,8 @@ variables, to the plugin styles. Card Maker selects its orange and
 forest green palette with `data-omc-palette="cartes"` on the view
 root. There is no runtime sharing between plugins. What stays local
 is card business only: the four views, fields by shape, vocabulary,
-pending questions, diff and approval, and the vault asset loader.
+pending questions, confirmation and approval, and the vault asset
+loader.
 
 ## HTML sheet export
 
@@ -233,7 +246,7 @@ scale before any definitive print run.
 - **Conflicts.** The hash check prevents overwriting a changed file, but
   merging is manual: you get your draft back and decide what to reapply.
 - **Writing is opt in.** Writing starts disabled. Try the plugin on a
-  copy of a few notes first, check the diffs, then enable writing.
+  copy of a few notes first, check the result, then enable writing.
 
 ## License
 

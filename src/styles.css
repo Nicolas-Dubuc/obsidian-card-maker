@@ -6,9 +6,10 @@
    data-omc-palette="cartes" pose sur la racine de la vue :
    orange et vert foret sur anthracite, zero degrade, titres
    complets sans troncature. Ici : feuille Obsidian, face de
-   carte, grille, sets, apercu stats, formulaire selon la forme,
-   questions pending, diff et dialogues. La face garde ses
-   couleurs propres, dessinees par le moteur, hors palette. */
+   carte, grille, sets, apercu stats, fiche page unique,
+   formulaire selon la forme, questions restantes et dialogues
+   de confirmation. La face garde ses couleurs propres,
+   dessinees par le moteur, hors palette. */
 
 .workspace-leaf.card-maker-feuille,
 .workspace-leaf.card-maker-feuille .workspace-leaf-content,
@@ -49,11 +50,9 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 }
 
 .cm-view {
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
   padding: 0;
   background: #232629;
-  scroll-padding-bottom: 176px;
 }
 
 .cm-shell {
@@ -78,9 +77,18 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   --marge-coin: 18px;
   display: flex;
   flex-direction: column;
-  min-height: 100%;
-  max-width: 100%;
+  /* Shell fixe plein ecran comme la fiche, demande 31 dec.
+     2026 : la vue liste occupe tout l'ecran au lieu de
+     commencer sous la feuille Obsidian avec un grand vide
+     gris au-dessus du contenu. Le shell defile lui-meme,
+     en-tete compacte des la reserve Dynamic Island y68,
+     dock et utilitaire inchanges. */
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
   overflow-x: hidden;
+  background: var(--cm-fond);
+  scroll-padding-bottom: 176px;
   font-size: var(--font-ui-medium, 15px);
 }
 /* Aucun enfant du shell ne se compresse : captures iPhone
@@ -148,6 +156,7 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 .cm-grid-item {
   display: flex;
   flex-direction: column;
+  justify-content: flex-start;
   gap: 8px;
   height: auto;
   padding: 10px;
@@ -223,12 +232,54 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 }
 .cm-barre-verte { background: var(--cm-vert); }
 .cm-barre-orange { background: var(--cm-orange-vif); }
-.cm-set-barre { margin-top: auto; padding-top: 0; width: 100%; }
-.cm-set-carte { min-height: 104px; }
-.cm-set-carte .omc-rangee-texte { min-height: 74px; }
 
-/* Vue Apercu : tuiles resume, rangees nombre et cout moyen
-   avec denominateur, compactes car nombreuses. */
+/* Vue Sets : rangees compactes metier cartes, nom et compte
+   approuvees horizontal sur la meme ligne, repartition,
+   barre de progression horizontale, hauteur raisonnable. */
+.cm-set-rangee {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 14px;
+  border: 1px solid var(--cm-bord);
+  border-radius: 20px;
+  background: var(--cm-surface);
+  color: var(--cm-texte);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2);
+}
+.cm-set-rangee:active { transform: scale(0.992); }
+.cm-set-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.cm-set-nom {
+  font-size: 17px;
+  font-weight: 780;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.cm-set-tete .omc-pastille { white-space: nowrap; }
+.cm-set-detail {
+  font-size: 13.5px;
+  color: var(--cm-texte-doux);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.cm-set-barre { width: 100%; margin-top: 2px; }
+
+/* Vue Apercu : tuiles resume, rangees nombre de cartes et
+   cout moyen en points d'action, compactes car nombreuses. */
 .cm-apercu-resume {
   border: 1px solid var(--cm-bord);
   border-radius: 16px;
@@ -272,50 +323,196 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 }
 .cm-apercu-rangee {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
   width: 100%;
   height: auto;
   min-height: 52px;
-  padding: 9px 2px;
-  border: 0;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
   background: transparent;
   color: var(--cm-texte);
   text-align: left;
   cursor: pointer;
 }
-.cm-apercu-gauche {
+/* Filtre pose depuis l'Apercu, sans changer d'onglet : rangee
+   visiblement active, second clic retire le filtre. */
+.cm-apercu-rangee-active {
+  background: var(--cm-orange-doux);
+  border-color: var(--cm-orange-vif);
+}
+.cm-apercu-rangee-active .cm-apercu-nom {
+  color: var(--cm-orange-pale);
+  font-weight: 700;
+}
+.cm-apercu-tete {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.cm-apercu-nom {
+  flex: 0 0 auto;
+  max-width: 44%;
+  font-size: 14px;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+.cm-apercu-resume-ligne {
+  flex: 1 1 auto;
+  font-size: 12.5px;
+  color: var(--cm-vert-pale);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.cm-apercu-barre { width: 100%; }
+
+/* Fiche page unique comme une page de livre : en-tete statut
+   et X, hero face a gauche et identite a droite, champs
+   dessous, questions restantes dessous, pile basse barre
+   d'actions au-dessus du chat. La fiche elle-meme est le
+   composant partage, sans segments. */
+.cm-fiche-livre .omc-fiche-titre { display: none; }
+.cm-fiche-livre .omc-fiche-tete {
+  align-items: center;
+  padding-bottom: 4px;
+}
+.cm-fiche-statut {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cm-orange-pale);
+}
+.cm-fiche-statut-approuvee { color: var(--cm-vert-pale); }
+.cm-fiche-statut-confirmee { color: var(--cm-texte-doux); }
+.omc-fiche-scroll {
+  padding-bottom: calc(var(--cm-hauteur-bas, 96px) + 42px);
+}
+.cm-hero {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin: 6px 0 20px;
+}
+/* Face du hero touchable : miniature 132 px, pleine largeur
+   au toucher pour lire le texte avant d'approuver, second
+   toucher retour miniature. Pastille sobre en coin bas droit,
+   orange en miniature, vert foret en pleine largeur, texte
+   centre, aucun degrade. Specificite .omc .cm-hero-face pour
+   battre le button de l'hote Obsidian et .omc button. */
+.omc .cm-hero-face {
+  position: relative;
+  display: block;
+  flex: 0 0 132px;
+  width: 132px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.cm-hero-face-visuel { display: block; width: 100%; }
+.cm-hero-face .cm-face-wrap,
+.cm-hero-face .cm-face { width: 100%; }
+.cm-hero-face .cm-face svg {
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+.cm-hero-face-pastille {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 1px solid var(--cm-orange-vif);
+  border-radius: 999px;
+  background: var(--cm-orange-doux);
+  color: var(--cm-orange-pale);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  pointer-events: none;
+}
+.cm-hero-face-pleine {
+  flex-direction: column;
+  gap: 12px;
+}
+.omc .cm-hero-face-pleine .cm-hero-face {
+  flex: 0 0 auto;
+  width: 100%;
+}
+.cm-hero-face-pleine .cm-hero-face-pastille {
+  border-color: var(--cm-vert);
+  background: var(--cm-vert-doux);
+  color: var(--cm-vert-pale);
+}
+.cm-hero-face-pleine .cm-hero-infos { width: 100%; }
+.cm-hero-infos {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
+  padding-top: 2px;
 }
-.cm-apercu-nom { font-size: 14px; overflow-wrap: anywhere; }
-.cm-apercu-barre { flex: 1 1 auto; }
-.cm-apercu-droite {
-  flex: 0 0 auto;
+.cm-hero-nom {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.cm-hero-ligne {
+  font-size: 14.5px;
+  color: var(--cm-texte-doux);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.cm-hero-accent {
+  color: var(--cm-orange-pale);
+  font-weight: 700;
+}
+.cm-hero-fichier { font-size: 12px; }
+
+/* Pile basse de fiche : barre d'actions accessible au-dessus
+   du chat, rien derriere le chat ni son envoi. Sans question,
+   la barre seule en bas comme avant. */
+.cm-bas-fiche {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: var(--marge-coin);
+  z-index: 75;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  text-align: right;
+  gap: 10px;
 }
-.cm-apercu-compte {
-  font-size: 12.5px;
-  color: var(--cm-texte-doux);
-  white-space: nowrap;
+.cm-bas-fiche .omc-barre-actions {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
 }
-.cm-apercu-cout { font-size: 12px; color: var(--cm-vert-pale); white-space: nowrap; }
-
-/* Fiche : reserve basse selon barre actions ou chat, face
-   bornee, metadonnees metier. La fiche elle-meme, son segmente
-   et sa barre d'actions sont les composants partages. */
-.omc-fiche-scroll { padding-bottom: 110px; }
-.omc-fiche:has(.omc-chat) .omc-fiche-scroll { padding-bottom: 248px; }
-.omc-fiche-scroll .cm-face svg {
-  width: min(100%, 340px);
-  height: auto;
+.cm-bas-fiche .omc-chat {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+}
+.cm-chat-question .omc-chat-question {
+  max-height: 112px;
+  overflow-y: auto;
 }
 .cm-banner {
   margin: 6px 0 14px;
@@ -327,16 +524,6 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   font-size: 13.5px;
   line-height: 1.45;
 }
-.cm-meta {
-  display: grid;
-  grid-template-columns: 138px 1fr;
-  gap: 7px 12px;
-  margin: 18px 0 0;
-  font-size: 14px;
-}
-.cm-meta dt { color: var(--cm-texte-doux); }
-.cm-meta dd { margin: 0; overflow-wrap: anywhere; }
-
 /* Actions metier dans la barre partagee. */
 .cm-btn-approuver {
   background: var(--cm-vert-profond);
@@ -350,13 +537,13 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   color: #fff;
 }
 .cm-btn-a-reviser:active { background: var(--cm-orange); }
-.cm-btn-diff {
+.cm-btn-enregistrer {
   background: var(--cm-orange-doux);
   border: 1px solid var(--cm-orange-vif);
   color: var(--cm-orange-pale);
 }
 
-/* Questions pending. */
+/* Questions restantes et confirmation. */
 .cm-question-list {
   list-style: none;
   margin: 0;
@@ -379,34 +566,33 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   overflow-wrap: anywhere;
 }
 .cm-attribution { font-size: 12px; color: var(--cm-texte-doux); }
-.cm-question-courante {
-  border: 1px solid var(--cm-orange-vif);
-  border-left: 4px solid var(--cm-orange-vif);
-  border-radius: 16px;
-  background: var(--cm-surface);
-  padding: 14px;
-  margin-bottom: 14px;
+.cm-questions-restantes {
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
 }
-.cm-question-label {
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--cm-orange-clair);
-  margin-bottom: 7px;
-}
-.cm-question-texte-grand {
-  margin: 0 0 8px;
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.cm-question-autres { display: flex; flex-direction: column; gap: 9px; }
+.cm-questions-restantes .cm-section-title { margin-bottom: 0; }
 .cm-question-bouton {
-  width: 100%; height: auto; text-align: left; cursor: pointer;
-  font: inherit; white-space: normal; justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  text-align: left;
+  align-items: flex-start;
+  justify-content: flex-start;
+  cursor: pointer;
+  font: inherit;
+  color: var(--cm-texte);
+  white-space: normal;
   overflow-wrap: anywhere;
+}
+.cm-question-active {
+  border-color: var(--cm-orange-vif);
+  background: var(--cm-orange-doux);
+}
+.cm-question-dans-chat {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cm-orange-pale);
 }
 .cm-banner-annuler {
   display: flex;
@@ -419,26 +605,10 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 }
 .cm-btn-annuler-reponse { min-height: 40px; flex: 0 0 auto; }
 
-/* Chat question : barre partagee ancree dans la fiche fixe,
-   tete et raison metier. Le X natif du clavier et l'envoi
-   empile au-dessus sont composes par commun.css sous
-   omc-clavier-natif, pose au focus. */
-.omc-fiche .omc-chat { position: absolute; }
-.cm-chat-tete {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 2px 4px;
-}
-.cm-btn-nav-petit { width: 38px; height: 38px; }
-.cm-chat-position {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--cm-texte-doux);
-  text-align: center;
-  overflow-wrap: anywhere;
-}
+/* Chat question dans la pile basse de la fiche, question la
+   plus recente pas repondue dans la fenetre. Le X natif du
+   clavier et l'envoi empile au-dessus sont composes par
+   commun.css sous omc-clavier-natif, pose au focus. */
 .cm-chat-raison {
   margin: 4px 6px 2px;
   font-size: 12px;
@@ -454,12 +624,11 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   font-size: 12px;
 }
 @media (max-width: 759px) {
-  .omc-clavier-natif .cm-chat-tete,
   .omc-clavier-natif .cm-chat-raison { padding-right: 54px; }
 }
 
-/* Formulaire Modifier, champs selon la forme. Les chips sont
-   le composant partage, variantes statut metier. */
+/* Champs modifiables de la page unique, selon la forme. Les
+   chips sont le composant partage, variantes statut metier. */
 .cm-form {
   display: flex;
   flex-direction: column;
@@ -508,6 +677,7 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  text-align: left;
   width: 100%;
   min-height: 48px;
   padding: 10px 14px;
@@ -524,26 +694,7 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 }
 .cm-bascule-active { border-color: var(--cm-orange-vif); }
 .cm-bascule-active .cm-bascule-etat { color: var(--cm-orange-pale); }
-.cm-answer {
-  border: 1px solid var(--cm-bord);
-  border-radius: 16px;
-  background: var(--cm-surface);
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-}
-.cm-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  font-size: 14px;
-  line-height: 1.4;
-  cursor: pointer;
-}
-.cm-check input { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--cm-orange); }
-
-/* Dialogues diff et conflit, au-dessus de la fiche partagee. */
+/* Dialogues de confirmation et de conflit, au-dessus de la fiche. */
 .cm-overlay {
   position: fixed;
   inset: 0;
@@ -578,28 +729,7 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   margin-top: 16px;
 }
 .cm-dialog-actions .omc-btn { flex: 1 1 0; min-height: 50px; font-weight: 700; }
-.cm-diff {
-  margin: 12px 0;
-  border: 1px solid var(--cm-bord);
-  border-radius: 13px;
-  overflow: hidden;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-.cm-diff-line {
-  padding: 3px 10px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.cm-diff-add { background: var(--cm-vert-doux); color: var(--cm-vert-pale); }
-.cm-diff-del {
-  background: var(--cm-orange-doux);
-  color: var(--cm-orange-pale);
-  text-decoration: line-through;
-}
-.cm-diff-same { color: var(--cm-texte-doux); }
-.cm-diff-info { color: var(--cm-texte-doux); font-style: italic; }
+.cm-dialog-fichier { overflow-wrap: anywhere; }
 .cm-draft { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
 
 .cm-champ-wrap { position: relative; display: block; }
