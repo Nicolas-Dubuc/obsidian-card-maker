@@ -21,6 +21,12 @@ rendering is reused for an HTML sheet export.
 The plugin works on desktop and mobile. It makes no network calls: your
 notes stay in your vault.
 
+The interface runs in a sandboxed iframe, like a book reader view: the
+parent plugin keeps the vault, geometry and writing, the iframe renders
+everything and sends typed intentions back. Taps inside the iframe never
+reach the host document, so the native mobile chrome does not flash on
+tap, and host styles do not leak into the interface.
+
 ## Installation with BRAT
 
 Card Maker is distributed through BRAT while it is young.

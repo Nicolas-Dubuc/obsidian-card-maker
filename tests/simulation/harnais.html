@@ -18,14 +18,15 @@
   html, body { margin: 0; padding: 0; background: #232629; }
   body { width: 402px; height: 874px; overflow: hidden;
     font-family: -apple-system, system-ui, sans-serif; }
-  #vue { width: 402px; height: 874px; }
+  .workspace-leaf { width: 402px; height: 874px; }
+  #vue { width: 402px; height: 874px; position: relative; }
   #resultats { position: fixed; left: 0; top: 0; z-index: 99;
     background: #111; color: #8fd6a4; font: 11px monospace;
     white-space: pre-wrap; max-width: 402px; display: none; }
 </style>
 </head>
 <body>
-<div id="vue"></div>
+<div class="workspace-leaf"><div id="vue"></div></div>
 <pre id="resultats"></pre>
 <script>
   window.addEventListener("error", (e) => {
@@ -50,10 +51,27 @@
       constructor(leaf) {
         this.leaf = leaf;
         this.contentEl = document.getElementById("vue");
-        this.contentEl.empty = function () { this.innerHTML = ""; };
+        const el = this.contentEl;
+        el.empty = function () { this.innerHTML = ""; };
+        el.addClass = function (c) { this.classList.add(c); };
+        el.createEl = function (tag, options) {
+          const node = document.createElement(tag);
+          if (options && options.cls) node.className = options.cls;
+          if (options && options.attr) {
+            for (const k of Object.keys(options.attr)) {
+              // Simulation seulement : sans sandbox, le harnais
+              // peut conduire le document iframe reel bundle.
+              // En production le parent pose allow-scripts seul.
+              if (tag === "iframe" && k === "sandbox") continue;
+              node.setAttribute(k, options.attr[k]);
+            }
+          }
+          this.appendChild(node);
+          return node;
+        };
         this.app = window.__APP__;
       }
-      registerDomEvent() {}
+      registerDomEvent(el, type, fn) { el.addEventListener(type, fn); }
     },
     Notice: class { constructor(message) { window.__NOTICES__.push(message); } },
     PluginSettingTab: class { constructor(app, plugin) { this.app = app; this.plugin = plugin; } },
@@ -74,6 +92,7 @@
         window.__STORE__ && path in window.__STORE__ ? { path } : null,
       read: async (file) => window.__STORE__[file.path],
       modify: async (file, content) => { window.__STORE__[file.path] = content; },
+      create: async (path, content) => { window.__STORE__[path] = content; },
     },
   };
 </script>
@@ -86,9 +105,9 @@
   const PluginClass = window.module.exports;
   const plugin = new PluginClass(window.__APP__, { id: "obsidian-card-maker" });
   plugin.settings = { cardsFolder: "Cartes", assetsFolder: "Cartes/assets",
-    writeEnabled: params.get("ecriture") === "1" };
+    writeEnabled: params.get("ecriture") === "1", hauteurClavier: 328 };
   plugin.drafts = {};
-  plugin.assetsState = { status: "absent", fontCount: 0, iconCount: 0, errors: [] };
+  plugin.assetsState = { status: "absent", fontCount: 0, iconCount: 0, errors: [], fonts: [], icons: {} };
   const internals = PluginClass.internals || window.module.exports.internals;
   // internals sont sur le module, pas la classe : recuperer via exports
   const exp = window.module.exports;
@@ -96,23 +115,33 @@
   for (const f of window.__FIXTURES__) window.__STORE__[f.path] = f.content;
   plugin.loadCards = async () => Object.entries(window.__STORE__).map(
     ([path, content]) => exp.internals.parseCardContent(path, content));
-  plugin.chargerAssets = async () => {};
+  plugin.chargerAssets = async () => plugin.assetsState;
   plugin.majChrome = () => {};
   plugin.restaurerNavigationNative = () => {};
   plugin.fermerCardMaker = () => { window.__FERME__ = true; };
   plugin.ouvrirPanneauDroitGit = () => { window.__GIT__ = true; };
   plugin.exportSheet = async () => { window.__EXPORT__ = true; };
 
-  const view = new PluginClass.View({}, plugin);
-  view.app = window.__APP__;
-  window.__VIEW__ = view;
+  const hote = new PluginClass.View({}, plugin);
+  hote.app = window.__APP__;
+  window.__HOTE__ = hote;
   window.__PLUGIN__ = plugin;
-  await view.onOpen();
   const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+  await hote.onOpen();
+  // Document iframe reel bundle, etat pousse par le parent.
+  let doc = null;
+  for (let i = 0; i < 60; i++) {
+    await attendre(50);
+    doc = hote.iframe.contentDocument;
+    if (doc && doc.querySelector(".omc-onglet")) break;
+  }
+  const view = hote.iframe.contentWindow.__CM_INTERFACE__;
+  window.__VIEW__ = view;
+  window.__DOC__ = doc;
   await attendre(60);
 
   const cliquerTexte = (selecteur, texte) => {
-    const element = Array.from(document.querySelectorAll(selecteur))
+    const element = Array.from(doc.querySelectorAll(selecteur))
       .find((e) => e.textContent.includes(texte));
     if (element) element.click();
     return element;
@@ -137,37 +166,37 @@
     // la question la plus recente pas repondue.
     const rangee = scenario === "fiche" || scenario === "fiche-face-pleine" ||
         scenario === "fiche-apres-fleche"
-      ? document.querySelector(".omc-rangee")
-      : Array.from(document.querySelectorAll(".omc-rangee"))
+      ? doc.querySelector(".omc-rangee")
+      : Array.from(doc.querySelectorAll(".omc-rangee"))
           .find((r) => r.textContent.includes("SYN-E03")) ||
-        document.querySelector(".omc-rangee");
+        doc.querySelector(".omc-rangee");
     if (rangee) rangee.click();
     await attendre(30);
     if (scenario === "fiche-apres-fleche") {
       // Fleche suivante : fiche remplacee en place, capture
       // de la deuxieme carte sans passage par la liste.
-      const navs = document.querySelectorAll(".omc-btn-nav");
+      const navs = doc.querySelectorAll(".omc-btn-nav");
       if (navs[1]) navs[1].click();
       await attendre(30);
     }
     if (scenario === "fiche-face-pleine") {
       // Toucher la face miniature : pleine largeur meme page.
-      const faceHero = document.querySelector(".cm-hero-face");
+      const faceHero = doc.querySelector(".cm-hero-face");
       if (faceHero) faceHero.click();
       await attendre(30);
     }
     if (scenario === "fiche-question-chat") {
-      const champ = document.querySelector(".omc-chat-champ");
+      const champ = doc.querySelector(".omc-chat-champ");
       if (champ) {
         champ.value = "Oui, simultanée pour tout le monde.";
-        champ.dispatchEvent(new Event("input", { bubbles: true }));
+        champ.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
       }
       // Capture au repos, clavier ferme : retirer la composition
       // X natif posee par la saisie simulee.
-      const shellCapture = document.querySelector(".cm-shell");
+      const shellCapture = doc.querySelector(".cm-shell");
       if (shellCapture) shellCapture.classList.remove("omc-clavier-natif");
-      const scrollFiche = document.querySelector(".omc-fiche-scroll");
-      const questions = document.querySelector(".cm-questions-restantes");
+      const scrollFiche = doc.querySelector(".omc-fiche-scroll");
+      const questions = doc.querySelector(".cm-questions-restantes");
       if (scrollFiche && questions) {
         scrollFiche.scrollTop = Math.max(0, questions.offsetTop - 90);
       }
@@ -175,7 +204,7 @@
     if (scenario === "fiche-enregistrer") {
       // Statut clique dans la carte : chip Approuvee, le
       // brouillon differe, Enregistrer apparait dans la barre.
-      const chip = Array.from(document.querySelectorAll(
+      const chip = Array.from(doc.querySelectorAll(
         '[data-field="statut"] .omc-chip'))
         .find((c) => c.dataset.valeur === "approuvee");
       if (chip) chip.click();
@@ -183,20 +212,19 @@
     }
     if (scenario === "fiche-chat-clavier" ||
         scenario === "chat-clavier") {
-      // Sequence de la video du 31 dec. 2026 : toucher le chat
-      // d'abord, focus pose, puis le webview retrecit de 328 px
-      // et le X natif rond parait au-dessus du clavier. Sans
-      // anticipation, la boite reste juste au-dessus du
-      // clavier, elle ne saute plus tout en haut.
-      const champFocus = document.querySelector(".omc-chat-champ");
+      // Sequence explorateur : focus, anticipation hauteur
+      // apprise, puis geometrie parent, iframe retrecie de
+      // 328 px, X natif rond au-dessus du clavier simule
+      // dans le parent.
+      const champFocus = doc.querySelector(".omc-chat-champ");
       if (champFocus) {
         champFocus.value = "Oui, simultanée pour tout le monde.";
-        champFocus.dispatchEvent(new Event("input", { bubbles: true }));
+        champFocus.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
         champFocus.focus();
       }
-      await attendre(30);
-      const fiche = document.querySelector(".omc-fiche");
-      fiche.style.bottom = "328px";
+      await attendre(320);
+      hote.iframe.style.height = "546px";
+      hote.envoyerGeometrieClavier("simulation");
       const clavier = document.createElement("div");
       clavier.textContent = "Clavier iOS simulé, 328 px";
       clavier.style.cssText = "position:fixed;left:0;right:0;bottom:0;" +
@@ -210,14 +238,10 @@
         "color:#fff;display:flex;align-items:center;justify-content:center;" +
         "font-size:22px;z-index:70";
       document.body.appendChild(xNatif);
-      const barreChat = document.querySelector(".omc-chat");
-      if (barreChat && barreChat.surGeometrie) {
-        barreChat.surGeometrie({ iframeH: 546, iframeTop: 0,
-          basVisible: 546 });
-      }
+      await attendre(60);
     }
     if (scenario === "confirmation") {
-      const chip = Array.from(document.querySelectorAll(
+      const chip = Array.from(doc.querySelectorAll(
         '[data-field="statut"] .omc-chip'))
         .find((c) => c.dataset.valeur === "approuvee");
       if (chip) chip.click();
@@ -234,8 +258,8 @@
       resultats.push((cond ? "OK " : "ECHEC ") + label);
       if (!cond) echecs++;
     };
-    const q = (s) => document.querySelector(s);
-    const qa = (s) => Array.from(document.querySelectorAll(s));
+    const q = (s) => doc.querySelector(s);
+    const qa = (s) => Array.from(doc.querySelectorAll(s));
     const centre = (element) => {
       const r = element.getBoundingClientRect();
       return r.left + r.width / 2;
@@ -243,7 +267,7 @@
     // Bouton a texte centre, mesure : alignements calcules et
     // decalage du label par rapport au centre du bouton.
     const boutonCentre = (bouton, label, nom) => {
-      const style = getComputedStyle(bouton);
+      const style = doc.defaultView.getComputedStyle(bouton);
       ok(style.justifyContent === "center" && style.textAlign === "center",
         nom + " centre calcule, vu " + style.justifyContent + "/" +
         style.textAlign);
@@ -288,7 +312,7 @@
     ok(q(".omc-onglet").getBoundingClientRect().height >= 52, "onglet min 52");
     const utilitaire = q(".omc-utilitaire").getBoundingClientRect();
     ok(Math.abs(874 - utilitaire.bottom - 92) < 1, "rangee utilitaire bottom 92");
-    ok(document.documentElement.scrollWidth <= 402, "aucun debordement horizontal");
+    ok(doc.documentElement.scrollWidth <= 402, "aucun debordement horizontal");
     // Onglet centre mesure, pastille statut sur une ligne.
     boutonCentre(q(".omc-onglet-actif"),
       q(".omc-onglet-actif .omc-onglet-label"), "onglet");
@@ -300,7 +324,7 @@
     // Segment partage centre mesure, meme composant que le
     // segment Impressions et Citations de la capture livre.
     const segmentTest = exp.internals.modulesPartages.ComposantsPartages
-      .segmente({ document, choix: [
+      .segmente({ document: doc, choix: [
         { key: "impressions", label: "Impressions" },
         { key: "citations", label: "Citations" }],
         actif: "impressions" });
@@ -310,28 +334,27 @@
       segmentTest.querySelector(".omc-segment-label"), "segment");
     segmentTest.remove();
 
-    // Isolation vers le document hote, flash chrome natif
-    // video 31 dec. 2026 : ecouteur document temoin, aucun
-    // toucher de la vue ne doit lui parvenir, pendant que le
-    // geste chrome et les boutons fonctionnent toujours.
-    // touchmove reste libre, defilement intact.
+    // Iframe comme l'explorateur, flash chrome natif video
+    // 31 dec. 2026 : ecouteur temoin sur le document parent,
+    // aucun toucher de l'iframe ne doit lui parvenir, pendant
+    // que le geste chrome et les boutons fonctionnent.
     const recusHote = {};
     for (const type of ["pointerdown", "pointerup", "touchstart",
          "touchend", "click", "touchmove"]) {
       recusHote[type] = 0;
-      document.addEventListener(type, () => { recusHote[type]++; });
+      window.document.addEventListener(type, () => { recusHote[type]++; });
     }
     for (const type of ["pointerdown", "pointerup", "touchstart",
          "touchend", "touchmove"]) {
       // Sur un bouton, interactif pour le geste chrome : les
       // pointer synthetiques ne polluent pas son etat de tap.
       q(".omc-onglet").dispatchEvent(
-        new Event(type, { bubbles: true }));
+        new doc.defaultView.Event(type, { bubbles: true }));
     }
     ok(recusHote.pointerdown === 0 && recusHote.pointerup === 0 &&
       recusHote.touchstart === 0 && recusHote.touchend === 0,
-      "isolation pointer et touch stoppes avant le document");
-    ok(recusHote.touchmove === 1, "touchmove non stoppe");
+      "iframe pointer et touch jamais recus par le parent");
+    ok(recusHote.touchmove === 0, "iframe touchmove jamais recu par le parent");
     // Le pointer synthetique arme le garde anti-double du
     // geste chrome 700 ms : attendre avant le tap vide click.
     await attendre(750);
@@ -341,9 +364,9 @@
     q(".omc-entete").click();
     ok(!q(".cm-shell").classList.contains("omc-chrome-masque"), "tap vide reaffiche");
     ok(recusHote.click === 0,
-      "isolation click stoppe avant le document, tap vide fonctionne");
+      "iframe click jamais recu par le parent, tap vide fonctionne");
     q(".cm-shell").scrollTop = 200;
-    q(".cm-shell").dispatchEvent(new Event("scroll", { bubbles: true }));
+    q(".cm-shell").dispatchEvent(new doc.defaultView.Event("scroll", { bubbles: true }));
     await attendre(30);
     ok(q(".cm-shell").classList.contains("omc-chrome-masque"), "scroll shell masque");
     view.chromeInterface.show();
@@ -356,8 +379,8 @@
     await attendre(30);
     ok(Boolean(q(".omc-fiche")), "fiche ouverte");
     ok(recusHote.click === 0,
-      "clic rangee execute, document jamais appele");
-    ok(getComputedStyle(q(".omc-fiche")).animationName ===
+      "clic rangee execute, parent jamais appele");
+    ok(doc.defaultView.getComputedStyle(q(".omc-fiche")).animationName ===
       "omc-fiche-entre",
       "ouverture depuis la liste garde son animation d'entree");
     ok(!q(".omc-dock"), "dock retire fiche ouverte");
@@ -437,15 +460,15 @@
     const textePleine = champTextePleine.value;
     const facePleineAvant = q(".cm-hero-face-visuel").innerHTML;
     champTextePleine.value = textePleine + " Motpleinelargeur.";
-    champTextePleine.dispatchEvent(new Event("input", { bubbles: true }));
+    champTextePleine.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     await attendre(30);
     ok(q(".cm-hero-face-visuel").innerHTML !== facePleineAvant &&
       q(".cm-hero-face-pastille-label").textContent === "Réduire",
       "face en direct en pleine largeur, pastille gardee");
     champTextePleine.value = textePleine;
-    champTextePleine.dispatchEvent(new Event("input", { bubbles: true }));
+    champTextePleine.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     champBrouillon.value = valeurBrouillon;
-    champBrouillon.dispatchEvent(new Event("input", { bubbles: true }));
+    champBrouillon.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     await attendre(30);
     faceBouton.click();
     await attendre(30);
@@ -462,7 +485,7 @@
     // Bascule : label a gauche, etat a droite, espace entre.
     const bascule = q(".cm-bascule");
     if (bascule) {
-      ok(getComputedStyle(bascule).justifyContent === "space-between",
+      ok(doc.defaultView.getComputedStyle(bascule).justifyContent === "space-between",
         "bascule espace entre label et etat");
     }
     // Edition en direct : nom et texte, face et hero suivent,
@@ -471,9 +494,9 @@
     const nomOriginal = champNom.value;
     champNom.focus();
     champNom.value = nomOriginal + " en direct";
-    champNom.dispatchEvent(new Event("input", { bubbles: true }));
+    champNom.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     await attendre(30);
-    ok(document.activeElement === champNom, "focus garde pendant saisie");
+    ok(doc.activeElement === champNom, "focus garde pendant saisie");
     ok(q(".cm-hero-nom").textContent.includes("en direct"),
       "hero nom en direct");
     ok(Boolean(q(".cm-btn-enregistrer")), "action Enregistrer si brouillon differe");
@@ -481,7 +504,7 @@
     const champTexte = q('[data-field="texte"]');
     const texteOriginal = champTexte.value;
     champTexte.value = texteOriginal + " Motajouteendirect.";
-    champTexte.dispatchEvent(new Event("input", { bubbles: true }));
+    champTexte.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     await attendre(30);
     ok(q(".cm-hero-face").innerHTML !== faceAvant,
       "face mise a jour en direct depuis le texte");
@@ -493,9 +516,9 @@
     cliquerTexte(".cm-dialog-actions .omc-btn", "Annuler");
     await attendre(20);
     champNom.value = nomOriginal;
-    champNom.dispatchEvent(new Event("input", { bubbles: true }));
+    champNom.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     champTexte.value = texteOriginal;
-    champTexte.dispatchEvent(new Event("input", { bubbles: true }));
+    champTexte.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     await attendre(30);
     ok(!q(".cm-btn-enregistrer") &&
       !q(".omc-barre-actions .omc-btn-action"),
@@ -520,7 +543,7 @@
     const boutonEcrire = qa(".cm-dialog-actions .omc-btn")
       .find((b) => b.textContent.includes("Écrire"));
     ok(boutonEcrire && boutonEcrire.disabled, "Ecrire desactive, ecriture off");
-    ok(document.body.textContent.includes("Écriture désactivée"),
+    ok(doc.body.textContent.includes("Écriture désactivée"),
       "raison ecrite a cote");
     boutonCentre(boutonEcrire,
       boutonEcrire.querySelector(".omc-btn-label"), "bouton dialogue");
@@ -536,10 +559,10 @@
     // la vraie fiche : les remettre aussi avant de juger.
     const nomRestaure = q('[data-field="nom"]');
     nomRestaure.value = nomOriginal;
-    nomRestaure.dispatchEvent(new Event("input", { bubbles: true }));
+    nomRestaure.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     const texteRestaure = q('[data-field="texte"]');
     texteRestaure.value = texteOriginal;
-    texteRestaure.dispatchEvent(new Event("input", { bubbles: true }));
+    texteRestaure.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     await attendre(30);
     ok(!q(".cm-btn-enregistrer"),
       "chip et champs revenus, Enregistrer retire");
@@ -563,7 +586,7 @@
       q(".omc-rangee") === rangeeAvantFleche,
       "fleche sans re-rendu, noeud liste identique");
     ok(q(".omc-fiche").classList.contains("cm-fiche-sans-entree") &&
-      getComputedStyle(q(".omc-fiche")).animationName === "none",
+      doc.defaultView.getComputedStyle(q(".omc-fiche")).animationName === "none",
       "fleche fiche sans animation d'entree");
     ok(q(".cm-hero-nom").textContent.length > 0 &&
       q(".cm-hero-nom").textContent !== nomAvantFleche,
@@ -597,13 +620,13 @@
     ok(view.vueCartes === "liste", "cartes liste par defaut");
     ok(qa(".cm-rangee-carte").length === 14, "14 rangees cartes");
     ok(qa(".cm-miniature svg").length > 0, "miniatures rangees rendues");
-    ok(document.body.textContent.includes("sans jamais décider"),
+    ok(doc.body.textContent.includes("sans jamais décider"),
       "titre long complet en rangee");
     // Filtres porte une icone : le groupe icone plus label est
     // centre, le label seul est decale de la moitie de l'icone.
     const filtresBtn = q(".omc-btn-filtres");
-    ok(getComputedStyle(filtresBtn).justifyContent === "center" &&
-      getComputedStyle(filtresBtn).textAlign === "center",
+    ok(doc.defaultView.getComputedStyle(filtresBtn).justifyContent === "center" &&
+      doc.defaultView.getComputedStyle(filtresBtn).textAlign === "center",
       "bouton Filtres centre calcule");
     const filtresIcone = filtresBtn.querySelector(".omc-icone")
       .getBoundingClientRect();
@@ -614,7 +637,7 @@
       "bouton Filtres groupe icone label au centre, decalage " +
       Math.abs(groupeCentre - centre(filtresBtn)).toFixed(1) + " px");
     const basculeVue = q(".cm-btn-vue-cartes");
-    ok(getComputedStyle(basculeVue).justifyContent === "center",
+    ok(doc.defaultView.getComputedStyle(basculeVue).justifyContent === "center",
       "bouton Grille Liste centre");
     // Grille secondaire, emplacement uniforme.
     cliquerTexte(".cm-btn-vue-cartes", "Grille");
@@ -647,8 +670,8 @@
     ok(panneau.width <= 374 && panneau.left === 14, "panneau largeur et gauche");
     const chipStatut = qa(".omc-chip").find((c) => c.textContent.startsWith("À réviser"));
     ok(chipStatut && chipStatut.textContent.includes("6"), "chip compte resultant 6");
-    ok(getComputedStyle(chipStatut).justifyContent === "center" &&
-      getComputedStyle(chipStatut).textAlign === "center",
+    ok(doc.defaultView.getComputedStyle(chipStatut).justifyContent === "center" &&
+      doc.defaultView.getComputedStyle(chipStatut).textAlign === "center",
       "chip centree calculee");
     chipStatut.click();
     await attendre(30);
@@ -657,7 +680,7 @@
     ok(qa(".omc-chip-zero").length > 0, "chips zero grisees visibles");
     const recherche = q(".omc-recherche-input");
     recherche.value = "reunion parapluies";
-    recherche.dispatchEvent(new Event("input", { bubbles: true }));
+    recherche.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     await attendre(30);
     ok(qa(".cm-grid-item").length === 1, "recherche sans accents");
     cliquerTexte(".omc-panneau-pied .omc-btn", "Réinitialiser");
@@ -719,7 +742,7 @@
       "apercu evenements points exacts");
     ok(ligneApercu("cout", "3").textContent.includes("aucun point"),
       "apercu famille cout affiche les points sans dollar");
-    ok(getComputedStyle(ligneApercu("forme", "employe")).textAlign === "left",
+    ok(doc.defaultView.getComputedStyle(ligneApercu("forme", "employe")).textAlign === "left",
       "rangee apercu a gauche");
     view.poserScrollListe(250);
     ligneApercu("statut", "a_reviser").click();
@@ -793,7 +816,7 @@
       "chat en bas marge de coin 18");
     const basRect = q(".cm-bas-fiche").getBoundingClientRect();
     const paddingBas = parseFloat(
-      getComputedStyle(q(".omc-fiche-scroll")).paddingBottom);
+      doc.defaultView.getComputedStyle(q(".omc-fiche-scroll")).paddingBottom);
     ok(paddingBas >= basRect.height,
       "padding fiche couvre barre plus chat, vu " + paddingBas +
       " contre " + Math.round(basRect.height));
@@ -801,7 +824,7 @@
     ok(questionActive && questionActive.textContent.includes("SYN-E03-Q2") &&
       questionActive.getAttribute("aria-pressed") === "true",
       "question du chat active dans la liste");
-    ok(getComputedStyle(questionActive).textAlign === "left",
+    ok(doc.defaultView.getComputedStyle(questionActive).textAlign === "left",
       "question a gauche");
     // Toucher une autre question la met dans le chat.
     qa(".cm-question-bouton")[0].click();
@@ -842,60 +865,59 @@
     // brouillon garde, autocomplete sans vol de focus.
     const champChat = q(".omc-chat-champ");
     champChat.value = "Réponse brouillon [[reunion";
-    champChat.dispatchEvent(new Event("input", { bubbles: true }));
+    champChat.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     await attendre(30);
     ok(q(".omc-chat-envoyer").disabled, "envoi desactive, ecriture off");
     ok(q(".cm-chat-raison").textContent.includes("Écriture désactivée"),
       "raison ecrite sous le chat");
     ok(!q(".cm-chat-question .omc-autocomplete").hidden, "autocomplete ouvert sur [[");
-    ok(getComputedStyle(q(".cm-chat-question .omc-autocomplete-choix")).textAlign === "left",
+    ok(doc.defaultView.getComputedStyle(q(".cm-chat-question .omc-autocomplete-choix")).textAlign === "left",
       "autocomplete a gauche");
     const choixLien = q(".cm-chat-question .omc-autocomplete-choix");
-    choixLien.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+    choixLien.dispatchEvent(new doc.defaultView.PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
     choixLien.click();
     await attendre(30);
     ok(champChat.value.includes("[["), "wikilien insere");
-    ok(document.activeElement === champChat, "focus garde apres autocomplete");
+    ok(doc.activeElement === champChat, "focus garde apres autocomplete");
     champChat.value = "gain @ecl";
     champChat.setSelectionRange(champChat.value.length, champChat.value.length);
-    champChat.dispatchEvent(new Event("input", { bubbles: true }));
+    champChat.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     await attendre(30);
     ok(!q(".cm-chat-question .omc-autocomplete").hidden &&
       q(".cm-chat-question .omc-autocomplete").textContent.includes("Éclair"),
       "autocomplete @ propose les icones");
     const choixIcone = q(".cm-chat-question .omc-autocomplete-choix");
-    choixIcone.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+    choixIcone.dispatchEvent(new doc.defaultView.PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
     choixIcone.click();
     await attendre(30);
     ok(champChat.value.includes("[icône éclair]"),
       "jeton icone insere par @");
     champChat.value = "Réponse brouillon [[reunion";
-    champChat.dispatchEvent(new Event("input", { bubbles: true }));
+    champChat.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     const envoiRect = q(".omc-chat-envoyer").getBoundingClientRect();
     ok(Math.round(envoiRect.width) === 38, "envoi 38 px");
     ok(Math.abs(envoiRect.left + envoiRect.width / 2 - 371) < 3,
       "envoi centre x371, au-dessus du X natif");
 
-    // Sequence video 31 dec. 2026 : focus chat, puis viewport
-    // retreci de 328 px. Sans anticipation, aucun transform,
-    // bas du chat juste au-dessus du clavier simule, jamais
-    // dans le tiers haut, envoi au-dessus du X natif simule.
+    // Sequence explorateur : focus chat, anticipation de la
+    // hauteur apprise 328, puis le parent transmet la
+    // geometrie, iframe retrecie a 546, transform relache,
+    // bas du chat juste au-dessus du clavier, envoi au-dessus
+    // du X natif simule, jamais dans le tiers haut.
+    champChat.blur();
+    await attendre(60);
     champChat.focus();
-    await attendre(30);
-    ok(!q(".omc-chat").style.transform,
-      "focus chat aucun transform, anticipation false");
+    champChat.dispatchEvent(new doc.defaultView.Event("focus"));
+    await attendre(320);
+    ok(Boolean(q(".omc-chat").style.transform),
+      "focus chat anticipation, transform=" + q(".omc-chat").style.transform + " env=" + view.env.hauteurClavier + " actif=" + (doc.activeElement === champChat) + " rect=" + Math.round(q(".omc-chat").getBoundingClientRect().bottom) + " computed=" + doc.defaultView.getComputedStyle(q(".omc-chat")).transform);
     ok(q(".cm-shell").classList.contains("omc-clavier-natif"),
       "composition X natif posee au focus");
-    q(".omc-fiche").style.bottom = "328px";
-    if (view.barreChat && view.barreChat.surGeometrie) {
-      view.barreChat.surGeometrie({ iframeH: 546, iframeTop: 0,
-        basVisible: 546 });
-    }
-    await attendre(30);
+    hote.iframe.style.height = "546px";
+    hote.envoyerGeometrieClavier("simulation");
+    await attendre(60);
     const chatClavierRect = q(".omc-chat").getBoundingClientRect();
-    ok(!q(".omc-chat").style.transform,
-      "viewport retreci, toujours aucun transform");
-    ok(Math.abs(chatClavierRect.bottom - (874 - 328 - 18)) <= 2,
+    ok(chatClavierRect.bottom <= 546 - 8 && chatClavierRect.bottom >= 546 - 18,
       "bas du chat juste au-dessus du clavier, vu y" +
       Math.round(chatClavierRect.bottom));
     ok(chatClavierRect.top > 874 / 3,
@@ -907,21 +929,20 @@
       "envoi centre x371 au-dessus du X natif simule, bas a y" +
       Math.round(envoiClavierRect.bottom));
     champChat.blur();
-    await attendre(30);
-    ok(!q(".omc-chat").style.transform,
-      "blur aucun transform");
-    q(".omc-fiche").style.bottom = "";
-    await attendre(30);
+    await attendre(320);
+    hote.iframe.style.height = "";
+    hote.envoyerGeometrieClavier("simulation");
+    await attendre(60);
 
     // Ecriture activee : envoi, confirmation sans diff, ecrire,
     // chat sur la nouvelle plus recente, annulation exacte.
     plugin.settings.writeEnabled = true;
-    view.render();
+    await hote.envoyerEtat();
     await attendre(30);
     const champ2 = q(".omc-chat-champ");
     ok(champ2.value.includes("Réponse brouillon"), "brouillon chat conserve");
     champ2.value = "Oui, réponse de test.";
-    champ2.dispatchEvent(new Event("input", { bubbles: true }));
+    champ2.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
     ok(!q(".omc-chat-envoyer").disabled, "envoi actif ecriture on");
     q(".omc-chat-envoyer").click();
     await attendre(30);
@@ -954,7 +975,7 @@
       "Question la plus récente · 2 sur 2",
       "question rouverte apres annulation");
     plugin.settings.writeEnabled = false;
-    view.render();
+    await hote.envoyerEtat();
     await attendre(30);
 
     // Confirmation d'approbation avec questions listees, sans
@@ -966,7 +987,7 @@
       "chip Approuvee questions donne Enregistrer");
     q(".cm-btn-enregistrer").click();
     await attendre(30);
-    ok(document.body.textContent.includes("questions ouvertes comprises"),
+    ok(doc.body.textContent.includes("questions ouvertes comprises"),
       "confirmation questions a l'approbation");
     ok(qa(".cm-dialog .cm-question-item").length === 2,
       "questions listees dans la confirmation");
@@ -980,10 +1001,10 @@
       "statut restaure, barre compacte finale");
     q(".omc-fiche-x").click();
     await attendre(20);
-    ok(document.documentElement.scrollWidth <= 402,
+    ok(doc.documentElement.scrollWidth <= 402,
       "aucun debordement horizontal final");
     const fonds = [".omc-dock", ".omc-fiche", ".cm-apercu-rangee-active"]
-      .map((s) => q(s) && getComputedStyle(q(s)).backgroundImage);
+      .map((s) => q(s) && doc.defaultView.getComputedStyle(q(s)).backgroundImage);
     ok(fonds.every((f) => !f || f === "none"), "zero degrade calcule");
 
     const sortie = document.getElementById("resultats");

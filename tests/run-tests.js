@@ -60,7 +60,12 @@ mutated("obligatoire word on face", (t) => t.nodes.push({ kind: "text", role: "l
 ok(internals.DEFAULT_SETTINGS.writeEnabled === false, "writing off by default");
 ok(!("mode" in internals.DEFAULT_SETTINGS), "no editing mode setting");
 const mainSource = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
-const stylesSource = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
+const stylesParent = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
+const documentIframe = fs.readFileSync(path.join(__dirname, "simulation", "document-iframe.gen.html"), "utf8");
+// Styles de l'interface : dans le document iframe bundle, plus
+// les styles parent. Les controles de palette et de composants
+// visent l'ensemble livre.
+const stylesSource = stylesParent + "\n" + documentIframe;
 const readmeSource = fs.readFileSync(path.join(__dirname, "..", "README.md"), "utf8");
 for (const [label, source] of [["main", mainSource], ["styles", stylesSource], ["readme", readmeSource]]) {
   ok(!new RegExp("X0" + "[16]").test(source), label + " no retired method names");
@@ -118,10 +123,18 @@ ok(!mainSource.includes('"Approuver"') &&
   !mainSource.includes("proposerStatut") &&
   mainSource.includes("cm-barre-compacte"),
   "aucun bouton Approuver, barre compacte sans brouillon");
-ok(mainSource.includes("anticipation: false") &&
+ok(!mainSource.includes("anticipation: false") &&
+  mainSource.includes("hauteurApprise") &&
   mainSource.includes("clavier.anticipation !== false"),
-  "chat anticipation false en DOM direct, defaut iframe garde");
-ok(mainSource.includes('shell.style.setProperty("--omc-reserve-haut", "68px")'),
+  "chat anticipation hauteur apprise en iframe, modele explorateur");
+ok(mainSource.includes('sandbox: "allow-scripts"') &&
+  mainSource.includes("card-maker:intention") &&
+  mainSource.includes("card-maker:etat") &&
+  mainSource.includes("cm-cadre"),
+  "iframe srcdoc sandbox, pont intentions typees");
+ok(!mainSource.includes("poserIsolationHote"),
+  "isolation DOM direct retiree, iframe seule");
+ok(documentIframe.includes('shell.style.setProperty("--omc-reserve-haut", "68px")'),
   "reserve 68 inline sur le shell au rendu");
 ok(stylesSource.includes(".cm-barre-compacte .omc-position"),
   "position centree barre compacte");

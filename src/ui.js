@@ -54,12 +54,14 @@ const DEFAULT_SETTINGS = {
   cardsFolder: "Cartes",
   assetsFolder: "Cartes/assets",
   writeEnabled: false,
+  hauteurClavier: 0,
 };
 
 const CLASSE_ACTIF = "card-maker-actif";
 
+// __DEBUT_PUR__
 // ---------------------------------------------------------------------------
-// Utilitaires purs (testables hors Obsidian)
+// Utilitaires purs (testables hors Obsidian, partages parent et iframe)
 // ---------------------------------------------------------------------------
 
 function asArray(value) {
@@ -1542,6 +1544,8 @@ function buildSheetHtml(core, cards, title, assets) {
 // tests ; en production, Core vient du placeholder et obsidian du require.
 // ---------------------------------------------------------------------------
 
+// __FIN_PUR__
+
 function createPlugin(CoreInput, obsidianInput) {
   const core = CoreInput || Core;
   if (!core || typeof core.buildTree !== "function" || typeof core.treeSvg !== "function") {
@@ -1550,6 +1554,7 @@ function createPlugin(CoreInput, obsidianInput) {
   const obsidian = obsidianInput || require("obsidian");
   const { Plugin, ItemView, PluginSettingTab, Setting, Notice } = obsidian;
 
+  // __DEBUT_INTERFACE__
   function h(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -1594,11 +1599,11 @@ function createPlugin(CoreInput, obsidianInput) {
       n + " question" + (n > 1 ? "s" : ""), "questions");
   }
 
-  class CardMakerView extends ItemView {
-    constructor(leaf, plugin) {
-      super(leaf);
-      this.plugin = plugin;
-      this.cards = [];
+  class CardMakerInterface {
+    constructor(root, env) {
+      this.contentEl = root;
+      this.env = env;
+      this.cards = env.cards || [];
       this.filters = emptyFilters();
       this.onglet = "en-cours"; // vue d'ouverture, a droite
       this.selectedPath = null;
@@ -1623,20 +1628,13 @@ function createPlugin(CoreInput, obsidianInput) {
       this.loading = false;
       this.chromeInterface = null;
       this.observateurFaces = null;
-      this.isolationHote = null; // stopPropagation vers l'hote
     }
 
-    getViewType() { return VIEW_TYPE; }
-    getDisplayText() { return "Card Maker"; }
-    getIcon() { return "layers"; }
-
-    async onOpen() {
+    demarrer() {
       this.contentEl.classList.add("cm-view");
-      const feuille = this.contentEl.closest(".workspace-leaf");
-      if (feuille) feuille.classList.add("card-maker-feuille");
       const win = this.contentEl.ownerDocument.defaultView;
-      if (win && this.registerDomEvent) {
-        this.registerDomEvent(win, "resize", () => this.appliquerGeometrie());
+      if (win) {
+        win.addEventListener("resize", () => this.appliquerGeometrie());
       }
       // Chrome d'interface au geste complet du module partage :
       // pointer suivi, deplacement lu comme defilement qui
@@ -1676,81 +1674,72 @@ function createPlugin(CoreInput, obsidianInput) {
           if (panneau) panneau.remove();
         },
       });
-      this.poserIsolationHote();
-      if (win && this.registerDomEvent) {
-        // Le webview retrecit quand le clavier iOS ouvre, vue
-        // directe sans iframe : le retrecissement porte deja la
-        // pile basse au-dessus du clavier, le chat partage est
-        // en anticipation false et ne deplace rien. La
-        // geometrie reste transmise, sans effet de deplacement.
-        this.registerDomEvent(win, "resize", () => {
-          if (this.barreChat && this.barreChat.surGeometrie) {
-            this.barreChat.surGeometrie({
-              iframeH: win.innerHeight,
-              iframeTop: 0,
-              basVisible: win.innerHeight,
-            });
-          }
-        });
-      }
       this.appliquerGeometrie();
-      this.plugin.majChrome();
-      this.plugin.chargerAssets("vue");
-      await this.reload();
-      this.appliquerGeometrie();
-      this.plugin.majChrome();
+      this.render();
     }
 
-    async onClose() {
-      this.retirerIsolationHote();
+    detruire() {
       if (this.chromeInterface) this.chromeInterface.destroy();
       if (this.observateurFaces) this.observateurFaces.disconnect();
-      const feuille = this.contentEl.closest(".workspace-leaf");
-      if (feuille) feuille.classList.remove("card-maker-feuille");
-      this.plugin.restaurerNavigationNative();
-      this.plugin.majChrome();
-      if (this.contentEl.empty) this.contentEl.empty();
+      this.contentEl.innerHTML = "";
     }
 
-    // Isolation des evenements vers le document hote, video
-    // Nicolas 31 dec. 2026 : en DOM direct, toucher en haut ou
-    // en bas fait flasher le chrome natif Obsidian, barre de
-    // statut et Dynamic Island, puis l'observateur remasque.
-    // L'explorateur en iframe ne laisse rien remonter, aucun
-    // flash. Ici, ecouteurs en phase bulle sur contentEl,
-    // poses apres le geste chrome partage pour que ses
-    // gestionnaires sur le meme element tournent toujours :
-    // le toucher est traite par la vue, boutons, chips, chat,
-    // autocomplete, tap vide et scroll du geste chrome, puis
-    // stoppe avant le document hote, qui ne revele donc pas
-    // son chrome. touchmove et clavier non stoppes, defilement
-    // et saisie intacts. Modales et menus Obsidian vivent hors
-    // contentEl, inchanges. Si l'hote ecoute en capture ou au
-    // niveau natif webview, ceci ne suffira pas au doigt et la
-    // route restante serait l'iframe comme l'explorateur.
-    poserIsolationHote() {
-      if (this.isolationHote) return;
-      const stopper = (event) => event.stopPropagation();
-      const types = ["pointerdown", "pointerup", "touchstart",
-        "touchend", "click"];
-      for (const type of types) {
-        this.contentEl.addEventListener(type, stopper,
-          { passive: true });
+    // Etat envoye par le parent : cartes, reglages, assets,
+    // hauteur clavier apprise. Garde anti-ecrasement : un
+    // formulaire, une confirmation ou un conflit en cours ne
+    // sont jamais remplaces par un etat entrant, sauf force
+    // apres une intention de cette interface.
+    appliquerEtat(etat, options) {
+      if (!etat) return;
+      this.dernierEtat = etat;
+      const occupe = this.editing || this.pendingWrite || this.conflict;
+      if (occupe && !(options && options.force)) return;
+      this.env.settings = etat.settings || this.env.settings;
+      this.env.assetsState = etat.assetsState || this.env.assetsState;
+      if (etat.hauteurClavier) this.env.hauteurClavier = etat.hauteurClavier;
+      this.cards = etat.cards || [];
+      if (this.selectedPath && !this.selectedCard()) {
+        this.selectedPath = null;
       }
-      this.isolationHote = { stopper, types };
+      this.appliquerAssetsIframe();
+      this.render();
     }
 
-    retirerIsolationHote() {
-      if (!this.isolationHote) return;
-      for (const type of this.isolationHote.types) {
-        this.contentEl.removeEventListener(type,
-          this.isolationHote.stopper, { passive: true });
+    async appliquerAssetsIframe() {
+      const bundle = this.env.assetsState;
+      if (!bundle) return;
+      try {
+        if (typeof core.setAssets === "function") {
+          core.setAssets(bundle.iconCount ? { icons: bundle.icons } : null);
+        }
+      } catch (error) { /* repli generique. */ }
+      if (bundle.fonts && bundle.fonts.length) {
+        const doc = this.contentEl.ownerDocument;
+        const win = doc && doc.defaultView;
+        await applyAssetFonts(bundle.fonts, {
+          document: doc, FontFace: win && win.FontFace });
+        if (!this.editing && !this.pendingWrite && !this.conflict) {
+          this.render();
+        }
       }
-      this.isolationHote = null;
     }
 
-    onPaneMenu(menu) {
-      this.plugin.remplirMenuCardMaker(menu);
+    surGeometrieClavier(geometrie) {
+      if (this.barreChat && this.barreChat.surGeometrie) {
+        this.barreChat.surGeometrie(geometrie);
+      }
+    }
+
+    signalerEtat() {
+      if (this.env.signalerEtat) {
+        this.env.signalerEtat({
+          editing: Boolean(this.editing),
+          pendingWrite: Boolean(this.pendingWrite),
+          conflict: Boolean(this.conflict),
+          selectedPath: this.selectedPath,
+          cheminsFiltres: this.filteredCards().map((c) => c.path),
+        });
+      }
     }
 
     appliquerGeometrie() {
@@ -1760,7 +1749,8 @@ function createPlugin(CoreInput, obsidianInput) {
       // captures iPhone 31 dec. 2026. Reserve du haut a y68,
       // sous la Dynamic Island, aucun controle essentiel dans
       // la zone native, en-tete compacte des la reserve.
-      const geo = ChromeNatifPartage.geometrieHaut({ telephone: true });
+      const geo = ChromeNatifPartage.geometrieHaut(
+        this.env.geometrie || { telephone: true });
       const reserve = geo.reserveContenu;
       this.contentEl.style.setProperty("--cm-reserve-haut", reserve + "px");
       this.contentEl.style.setProperty("--omc-reserve-haut",
@@ -1813,16 +1803,20 @@ function createPlugin(CoreInput, obsidianInput) {
     async reload(keepSelection) {
       this.loading = true;
       this.render();
-      try {
-        this.cards = await this.plugin.loadCards();
-        if (!keepSelection && this.selectedPath && !this.selectedCard()) {
-          this.selectedPath = null;
-        }
-      } catch (error) {
-        new Notice("Card Maker : lecture impossible. " + (error && error.message));
-      }
+      const resultat = await this.env.intention("recharger", {});
       this.loading = false;
-      this.render();
+      if (resultat && resultat.ok) {
+        this.appliquerEtat(resultat.etat, { force: true });
+        if (!keepSelection && this.selectedPath &&
+            !this.selectedCard()) {
+          this.selectedPath = null;
+          this.render();
+        }
+      } else {
+        this.env.notice("Card Maker : lecture impossible. " +
+          ((resultat && resultat.message) || ""));
+        this.render();
+      }
     }
 
     renderFace(card) {
@@ -1896,6 +1890,7 @@ function createPlugin(CoreInput, obsidianInput) {
       }
       this.majHauteurBasFiche(shell);
       this.appliquerGeometrieApresLayout();
+      this.signalerEtat();
     }
 
     renderOnglet(shell) {
@@ -1937,10 +1932,10 @@ function createPlugin(CoreInput, obsidianInput) {
             this.render();
           },
         },
-        git: { onClick: () => this.plugin.ouvrirPanneauDroitGit() },
+        git: { onClick: () => this.env.intention("panneau-git", {}) },
         fermer: {
           label: "Fermer Card Maker",
-          onClick: () => this.plugin.fermerCardMaker(),
+          onClick: () => this.env.intention("fermer", {}),
         },
       });
       if (this.onglet === "cartes") {
@@ -2056,7 +2051,7 @@ function createPlugin(CoreInput, obsidianInput) {
               this.reload(true);
             } },
           { label: "Planche HTML", icone: "exporter",
-            onClick: () => this.plugin.exportSheet(this.filteredCards()) },
+            onClick: () => this.env.intention("exporter", { chemins: this.filteredCards().map((c) => c.path) }) },
         ],
         onFermer: () => {
           this.panneauFiltres = false;
@@ -2211,7 +2206,7 @@ function createPlugin(CoreInput, obsidianInput) {
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
         body.appendChild(h("div", "omc-vide",
-          "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
+          "Aucune carte dans le dossier « " + this.env.settings.cardsFolder +
           " ». Vérifiez le dossier dans les réglages."));
       } else if (file.length === 0) {
         body.appendChild(h("div", "omc-vide",
@@ -2236,7 +2231,7 @@ function createPlugin(CoreInput, obsidianInput) {
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
         body.appendChild(h("div", "omc-vide",
-          "Aucune carte dans le dossier « " + this.plugin.settings.cardsFolder +
+          "Aucune carte dans le dossier « " + this.env.settings.cardsFolder +
           " ». Vérifiez le dossier dans les réglages."));
       } else if (filtrees.length === 0) {
         body.appendChild(h("div", "omc-vide", "Aucune carte ne correspond aux filtres."));
@@ -2512,7 +2507,7 @@ function createPlugin(CoreInput, obsidianInput) {
       if (sur) sur.classList.add("cm-fiche-statut",
         "cm-fiche-statut-" + (statutBrouillon || "inconnu"));
       const scroll = fiche.scroll;
-      if (!this.plugin.settings.writeEnabled) {
+      if (!this.env.settings.writeEnabled) {
         scroll.appendChild(h("div", "cm-banner",
           "Écriture désactivée dans les réglages. Tu peux préparer " +
           "tes modifications et tes réponses, rien ne sera écrit " +
@@ -2525,7 +2520,7 @@ function createPlugin(CoreInput, obsidianInput) {
           "Réponse enregistrée, question fermée."));
         const annuler = button("cm-btn-annuler-reponse", "Annuler", () =>
           this.annulerDerniereReponse(card));
-        annuler.disabled = !this.plugin.settings.writeEnabled;
+        annuler.disabled = !this.env.settings.writeEnabled;
         if (annuler.disabled) {
           annuler.title = "Écriture désactivée dans les réglages";
         }
@@ -2826,7 +2821,7 @@ function createPlugin(CoreInput, obsidianInput) {
       const total = card.questionsOuvertes.length;
       const plusRecente = index === total - 1;
       const cle = this.cleBrouillonChat(card, question);
-      const writeEnabled = this.plugin.settings.writeEnabled;
+      const writeEnabled = this.env.settings.writeEnabled;
       const barre = ChatPartage.createBarreChat({
         document,
         classe: "cm-chat-question",
@@ -2840,19 +2835,21 @@ function createPlugin(CoreInput, obsidianInput) {
         disabled: !writeEnabled,
         labels: { envoyer: "Envoyer la réponse" },
         clavier: {
-          // DOM direct : le viewport retreci porte deja la pile
-          // basse au-dessus du clavier. Anticipation false,
-          // aucun transform, sinon double compte et boite de
-          // dialogue tout en haut, video iPhone 31 dec. 2026.
-          anticipation: false,
+          // Iframe comme l'explorateur : anticipation de la
+          // hauteur apprise au focus, le parent transmet la
+          // geometrie et le transform se relache quand
+          // l'iframe retrecit. Hauteur persistee par le parent.
+          hauteurApprise: this.env.hauteurClavier || 0,
+          onHauteurApprise: (hauteur) => {
+            this.env.hauteurClavier = hauteur;
+            this.env.intention("hauteur-clavier", { hauteur });
+          },
           onFocus: () => {
             const shell = this.contentEl.querySelector(".cm-shell");
             if (shell) shell.classList.add("omc-clavier-natif");
+            this.env.intention("clavier-focus", {});
           },
           onBlur: () => {
-            // Retrait differe : un choix d'autocomplete qui
-            // rend le focus au champ ne doit pas retirer la
-            // composition avec le X natif.
             const win = this.contentEl.ownerDocument.defaultView;
             const retirer = () => {
               if (this.contentEl.ownerDocument.activeElement ===
@@ -2875,7 +2872,7 @@ function createPlugin(CoreInput, obsidianInput) {
             resultat = buildReponseQuestion(card.rawContent, card,
               question, texte);
           } catch (error) {
-            new Notice("Card Maker : " + (error && error.message));
+            this.env.notice("Card Maker : " + (error && error.message));
             return { ok: false,
               message: (error && error.message) || "Réponse refusée." };
           }
@@ -2950,7 +2947,7 @@ function createPlugin(CoreInput, obsidianInput) {
         conteneur,
         typesAutorises: typesAutorises || null,
         suggestionsPour: (type) => type === "@"
-          ? suggestionsIcones(this.plugin.assetsState)
+          ? suggestionsIcones(this.env.assetsState)
           : suggestionsCartes(this.cards),
         insertionPour: (suggestion, declencheur) =>
           declencheur.type === "@"
@@ -2980,86 +2977,35 @@ function createPlugin(CoreInput, obsidianInput) {
     async creerIcone(nom) {
       const propre = String(nom || "").replace(/\s+/g, " ").trim();
       if (!propre) return null;
-      const existante = suggestionsIcones(this.plugin.assetsState)
+      const existante = suggestionsIcones(this.env.assetsState)
         .find((s) => AutocompletePartage.normaliserRecherche(s.titre) ===
           AutocompletePartage.normaliserRecherche(propre));
       if (existante) return existante;
-      const jeton = "[icône " + propre + "]";
-      if (!this.plugin.settings.writeEnabled) {
-        new Notice("Icône « " + propre + " » insérée en jeton, " +
-          "non enregistrée : écriture désactivée dans les réglages.");
-        return { cible: jeton, titre: propre };
+      const resultat = await this.env.intention("creer-icone",
+        { nom: propre });
+      if (resultat && resultat.pendingWrite) {
+        this.pendingWrite = resultat.pendingWrite;
+        this.render();
       }
-      const folder = normalizeVaultPath(
-        this.plugin.settings.assetsFolder) || "Cartes/assets";
-      const manifestPath = folder + "/assets.json";
-      const file = this.app.vault.getAbstractFileByPath(manifestPath);
-      if (!file) {
-        new Notice("Manifeste assets introuvable, icône non enregistrée.");
-        return { cible: jeton, titre: propre };
-      }
-      const actuel = await this.app.vault.read(file);
-      let data;
-      try { data = JSON.parse(actuel); } catch (error) { data = null; }
-      if (!data || typeof data !== "object") {
-        new Notice("Manifeste assets illisible, icône non enregistrée.");
-        return { cible: jeton, titre: propre };
-      }
-      data.icons = data.icons || {};
-      const cle = "logo:" + propre;
-      const fichierIcone = "icons/" + slugIcone(propre) + ".svg";
-      data.icons[cle] = { file: fichierIcone, color: "#f07d1a" };
-      const nouveau = JSON.stringify(data, null, 2) + "\n";
-      const placeholder =
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
-        '<circle cx="50" cy="50" r="38" fill="none" ' +
-        'stroke="currentColor" stroke-width="7"/>' +
-        '<text x="50" y="63" text-anchor="middle" font-size="42" ' +
-        'font-weight="700" fill="currentColor">?</text></svg>\n';
-      this.pendingWrite = {
-        path: manifestPath,
-        baseHash: await sha256Hex(actuel),
-        baseContent: actuel,
-        newContent: nouveau,
-        label: "Créer l'icône « " + propre + " », repli générique",
-        approbation: false,
-        questions: [],
-        options: {
-          type: "icone",
-          extraFiles: [{
-            path: folder + "/" + fichierIcone,
-            content: placeholder,
-          }],
-        },
-      };
-      this.render();
-      return { cible: jeton, titre: propre };
+      return (resultat && resultat.suggestion) ||
+        { cible: "[icône " + propre + "]", titre: propre };
     }
 
     async annulerDerniereReponse(card) {
       const derniere = this.derniereReponse;
       if (!derniere || derniere.path !== card.path) return;
-      if (!this.plugin.settings.writeEnabled) {
-        new Notice("Écriture désactivée dans les réglages Card Maker.");
+      const resultat = await this.env.intention("annuler-reponse", {
+        path: derniere.path, question: derniere.question,
+        bloc: derniere.bloc,
+      });
+      if (!resultat || !resultat.ok) {
+        this.env.notice((resultat && resultat.message) ||
+          "Annulation impossible.");
         return;
       }
-      const file = this.app.vault.getAbstractFileByPath(derniere.path);
-      if (!file) {
-        new Notice("Le fichier n'existe plus, annulation impossible.");
-        return;
-      }
-      const current = await this.app.vault.read(file);
-      const restaure = annulerReponseQuestion(current,
-        { texte: derniere.question }, derniere.bloc);
-      if (restaure === null) {
-        new Notice("Annulation refusée : le bloc enregistré a changé " +
-          "ou est introuvable. Rien n'a été écrit.");
-        return;
-      }
-      await this.app.vault.modify(file, restaure);
       this.derniereReponse = null;
-      new Notice("Réponse annulée, question rouverte.");
-      await this.reload(true);
+      this.env.notice("Réponse annulée, question rouverte.");
+      this.appliquerEtat(resultat.etat, { force: true });
       this.questionChoisie = derniere.question;
       this.render();
     }
@@ -3414,7 +3360,7 @@ function createPlugin(CoreInput, obsidianInput) {
       this.capturerBrouillon();
       const edits = this.extraireEdits(card);
       if (Object.keys(edits).length === 0) {
-        new Notice("Aucun changement à écrire.");
+        this.env.notice("Aucun changement à écrire.");
         return;
       }
       this.proposeWrite(card, edits,
@@ -3431,7 +3377,7 @@ function createPlugin(CoreInput, obsidianInput) {
       try {
         newContent = buildUpdatedContent(card, edits);
       } catch (error) {
-        new Notice("Card Maker : " + (error && error.message));
+        this.env.notice("Card Maker : " + (error && error.message));
         return;
       }
       this.proposeWriteContenu(card, newContent, label, approbation, null);
@@ -3442,7 +3388,7 @@ function createPlugin(CoreInput, obsidianInput) {
     // exact a annuler.
     proposeWriteContenu(card, newContent, label, approbation, options) {
       if (newContent === card.rawContent) {
-        new Notice("Aucun changement à écrire.");
+        this.env.notice("Aucun changement à écrire.");
         this.render();
         return;
       }
@@ -3480,7 +3426,7 @@ function createPlugin(CoreInput, obsidianInput) {
         }
         dialog.appendChild(liste);
       }
-      if (!this.plugin.settings.writeEnabled) {
+      if (!this.env.settings.writeEnabled) {
         dialog.appendChild(h("p", "cm-banner",
           "Écriture désactivée dans les réglages : le bouton Écrire reste " +
           "désactivé tant qu'elle n'est pas activée."));
@@ -3491,7 +3437,7 @@ function createPlugin(CoreInput, obsidianInput) {
         this.render();
       }));
       const confirm = button("cm-btn-ecrire", "Écrire", () => this.confirmWrite());
-      confirm.disabled = !this.plugin.settings.writeEnabled;
+      confirm.disabled = !this.env.settings.writeEnabled;
       if (confirm.disabled) {
         confirm.title = "Écriture désactivée dans les réglages";
         confirm.setAttribute("aria-label", "Écrire, désactivé, écriture désactivée dans les réglages");
@@ -3505,73 +3451,36 @@ function createPlugin(CoreInput, obsidianInput) {
     async confirmWrite() {
       const pending = this.pendingWrite;
       if (!pending) return;
-      if (!this.plugin.settings.writeEnabled) {
-        new Notice("Écriture désactivée dans les réglages Card Maker.");
+      if (!this.env.settings.writeEnabled) {
+        this.env.notice("Écriture désactivée dans les réglages Card Maker.");
         return;
       }
-      const file = this.app.vault.getAbstractFileByPath(pending.path);
-      if (!file) {
-        this.conflict = {
-          path: pending.path,
-          draftContent: pending.newContent,
-          message: "Le fichier n'existe plus dans le vault. Brouillon conservé ci-dessous.",
-        };
-        this.plugin.drafts[pending.path] = pending;
-        this.pendingWrite = null;
-        this.render();
-        return;
-      }
-      // Garde d'empreinte du module partage ecriture.js :
-      // relire, comparer a l'empreinte de lecture, ecrire
-      // seulement si inchange, brouillon conserve en conflit.
-      // La relecture est double, comme avant, juste avant
-      // l'ecriture.
-      const resultat = await EcriturePartagee.ecrireSiInchange({
-        lire: async () => {
-          const current = await this.app.vault.read(file);
-          const baseHash = pending.baseHash ||
-            (await sha256Hex(pending.baseContent));
-          if ((await sha256Hex(current)) !== baseHash) return current;
-          return this.app.vault.read(file);
-        },
-        ecrire: (contenu) => this.app.vault.modify(file, contenu),
-        baseHash: pending.baseHash || null,
+      const resultat = await this.env.intention("ecrire", {
+        path: pending.path,
+        baseHash: pending.baseHash,
         baseContent: pending.baseContent,
         newContent: pending.newContent,
+        options: pending.options || null,
       });
-      if (!resultat.ok) {
+      if (!resultat || !resultat.ok) {
         this.conflict = {
           path: pending.path,
           draftContent: pending.newContent,
-          message:
-            "Le fichier a changé depuis sa lecture, empreinte différente. " +
-            "Rien n'a été écrit. Votre brouillon est conservé ci-dessous.",
+          message: (resultat && resultat.message) ||
+            "Écriture refusée. Brouillon conservé ci-dessous.",
         };
-        this.plugin.drafts[pending.path] = pending;
         this.pendingWrite = null;
         this.render();
         return;
       }
-      delete this.plugin.drafts[pending.path];
       this.pendingWrite = null;
       if (pending.options && pending.options.type === "icone") {
-        for (const extra of pending.options.extraFiles || []) {
-          if (!this.app.vault.getAbstractFileByPath(extra.path) &&
-              this.app.vault.create) {
-            await this.app.vault.create(extra.path, extra.content);
-          }
-        }
-        await this.plugin.chargerAssets("icone");
-        new Notice("Icône enregistrée au manifeste, repli générique " +
+        this.env.notice("Icône enregistrée au manifeste, repli générique " +
           "visible tant que le SVG réel n'est pas fourni.");
-        this.render();
+        this.appliquerEtat(resultat.etat, { force: true });
         return;
       }
-      new Notice("Écrit dans " + pending.path + ".");
-      // Reponse chat : on reste sur la carte, le chat prend la
-      // nouvelle question la plus recente restante, brouillon
-      // de reponse efface, annulation prete, brouillon de
-      // formulaire conserve.
+      this.env.notice("Écrit dans " + pending.path + ".");
       if (pending.options && pending.options.type === "reponse") {
         this.derniereReponse = {
           path: pending.path,
@@ -3580,17 +3489,14 @@ function createPlugin(CoreInput, obsidianInput) {
         };
         delete this.brouillonChat[pending.options.brouillonCle];
         this.questionChoisie = null;
-        await this.reload(true);
-        this.render();
+        this.appliquerEtat(resultat.etat, { force: true });
         return;
       }
       this.editing = false;
       this.brouillon = {};
-      // Compteurs recalcules dans la meme session, avancement
-      // automatique a la suivante en mode file.
       const position = this.positionFiche();
       const enFile = this.contexte && this.contexte.type === "file";
-      await this.reload(true);
+      this.appliquerEtat(resultat.etat, { force: true });
       if (enFile && position && position.index + 1 < position.total) {
         this.selectedPath = this.contexte.liste[position.index + 1];
         this.facePleineLargeur = false;
@@ -3622,10 +3528,10 @@ function createPlugin(CoreInput, obsidianInput) {
       actions.appendChild(button("", "Copier le brouillon", async () => {
         try {
           await navigator.clipboard.writeText(this.conflict.draftContent);
-          new Notice("Brouillon copié.");
+          this.env.notice("Brouillon copié.");
         } catch (error) {
           draft.select();
-          new Notice("Sélectionnez puis copiez le brouillon manuellement.");
+          this.env.notice("Sélectionnez puis copiez le brouillon manuellement.");
         }
       }));
       actions.appendChild(button("cm-btn-ecrire", "Recharger la carte", async () => {
@@ -3639,6 +3545,247 @@ function createPlugin(CoreInput, obsidianInput) {
     }
   }
 
+
+  // __FIN_INTERFACE__
+
+  // Document iframe bundle par build.py, marqueur remplace
+  // exactement une fois, comme le gabarit de l'explorateur.
+  const DOCUMENT_IFRAME = __DOCUMENT_IFRAME_JSON__;
+
+  function calculerGeometrieHaut(mesures) {
+    const borner = (v, max, defaut) => {
+      if (v === null || v === undefined) return defaut;
+      const n = Number(v);
+      return isFinite(n) ? Math.max(0, Math.min(max, n)) : defaut;
+    };
+    const decalage = borner(mesures && mesures.hautVue, 320, 106);
+    const geo = ChromeNatifPartage.geometrieHaut(mesures || {});
+    const insetHautNatif = borner(mesures && mesures.insetHautNatif, 240, 0);
+    return { decalage,
+      basEntete: Math.max(geo.basEntete, insetHautNatif),
+      hautEntete: geo.hautEntete, zoneSure: geo.zoneSure,
+      reserveContenu: geo.reserveContenu, margeCoin: geo.margeCoin,
+      gaucheEntete: geo.gaucheEntete, droiteEntete: geo.droiteEntete,
+      insetHautNatif, zoneSureBas: geo.zoneSureBas,
+      chromeNative: Boolean(mesures && mesures.chromeNative),
+      navNativeMasquee: Boolean(mesures && mesures.navNativeMasquee) };
+  }
+
+  function calculerGeometrieClavier(entree) {
+    const e = entree || {};
+    const nombre = (v) => {
+      const n = Number(v);
+      return isFinite(n) ? n : null;
+    };
+    const innerH = nombre(e.innerHeight);
+    const vvH = nombre(e.vvHeight);
+    const vvOffsetTop = nombre(e.vvOffsetTop) || 0;
+    const iframeTop = nombre(e.iframeTop);
+    const iframeBottom = nombre(e.iframeBottom);
+    const basVisible = vvH !== null && vvH > 0
+      ? vvOffsetTop + vvH : innerH;
+    return { innerH, innerW: nombre(e.innerWidth), vvH, vvOffsetTop,
+      vvScale: nombre(e.vvScale), iframeTop, iframeBottom,
+      iframeH: iframeTop !== null && iframeBottom !== null
+        ? iframeBottom - iframeTop : null,
+      basVisible,
+      leveeIframe: iframeBottom !== null && basVisible !== null
+        ? Math.max(0, Math.round(iframeBottom - basVisible)) : null };
+  }
+
+  // Vue hote parente, patron explorateur : iframe srcdoc
+  // sandbox allow-scripts qui remonte de tout le haut mesure
+  // de la vue, fond anthracite, en-tete Obsidian transparent
+  // au-dessus, titre masque. Les touchers de l'iframe ne
+  // remontent pas au document hote, aucun flash du chrome
+  // natif, et le CSS hote ne l'atteint pas.
+  class CardMakerView extends ItemView {
+    constructor(leaf, plugin) {
+      super(leaf);
+      this.plugin = plugin;
+      this.iframe = null;
+      this.etatInterface = { editing: false, pendingWrite: false,
+        conflict: false, selectedPath: null, cheminsFiltres: [] };
+      this.geometrieHaut = calculerGeometrieHaut(null);
+      this.sondageClavier = null;
+      this.derniereGeometrieClavier = null;
+    }
+
+    getViewType() { return VIEW_TYPE; }
+    getDisplayText() { return "Card Maker"; }
+    getIcon() { return "layers"; }
+    onPaneMenu(menu) { this.plugin.remplirMenuCardMaker(menu, this.leaf); }
+
+    async onOpen() {
+      const conteneur = this.contentEl;
+      conteneur.empty();
+      conteneur.addClass("cm-vue-hote");
+      this.iframe = conteneur.createEl("iframe", {
+        cls: "cm-cadre",
+        attr: { sandbox: "allow-scripts", title: "Card Maker" },
+      });
+      const win = conteneur.ownerDocument.defaultView;
+      this.registerDomEvent(win, "message", (e) => this.surMessage(e));
+      this.registerDomEvent(win, "resize", () => {
+        this.appliquerGeometrieHaut();
+        this.envoyerGeometrie();
+        this.envoyerGeometrieClavier("resize-parent");
+      });
+      if (win.visualViewport) {
+        const surViewport = () =>
+          this.envoyerGeometrieClavier("viewport-parent");
+        this.registerDomEvent(win.visualViewport, "resize", surViewport);
+        this.registerDomEvent(win.visualViewport, "scroll", surViewport);
+      }
+      const feuille = conteneur.closest(".workspace-leaf");
+      if (feuille) feuille.classList.add("card-maker-feuille");
+      this.plugin.majChrome();
+      this.appliquerGeometrieHaut();
+      this.iframe.srcdoc = DOCUMENT_IFRAME;
+      this.plugin.chargerAssets("vue");
+      this.plugin.majChrome();
+    }
+
+    async onClose() {
+      const feuille = this.contentEl.closest(".workspace-leaf");
+      if (feuille) feuille.classList.remove("card-maker-feuille");
+      const doc = this.contentEl.ownerDocument;
+      if (doc && doc.body) doc.body.classList.remove(CLASSE_ACTIF);
+      this.plugin.restaurerNavigationNative();
+      this.plugin.majChrome();
+      if (this.contentEl.empty) this.contentEl.empty();
+    }
+
+    appliquerGeometrieHaut() {
+      const feuille = this.contentEl.closest(".workspace-leaf");
+      const entete = feuille && feuille.querySelector(".view-header");
+      const doc = this.contentEl.ownerDocument;
+      const win = doc.defaultView;
+      const sonde = doc.createElement("div");
+      sonde.style.cssText = "position:fixed;top:0;left:0;width:0;" +
+        "visibility:hidden;pointer-events:none;" +
+        "padding-top:var(--safe-area-inset-top," +
+        "env(safe-area-inset-top, 0px));" +
+        "padding-bottom:var(--safe-area-inset-bottom," +
+        "env(safe-area-inset-bottom, 0px));" +
+        "margin-top:var(--native-header-inset, 0px);" +
+        "margin-bottom:var(--navbar-height, 0px);" +
+        "height:var(--mobile-toolbar-height, 0px)";
+      doc.body.appendChild(sonde);
+      const styleSonde = win.getComputedStyle(sonde);
+      const zoneSure = parseFloat(styleSonde.paddingTop) || 0;
+      const zoneSureBas = parseFloat(styleSonde.paddingBottom) || 0;
+      const insetHautNatif = parseFloat(styleSonde.marginTop) || 0;
+      sonde.remove();
+      const rectEntete = entete ? entete.getBoundingClientRect() : null;
+      const groupeGauche = entete && entete.querySelector(
+        ".view-header-left");
+      const groupeDroite = entete && entete.querySelector(
+        ".view-actions");
+      this.geometrieHaut = calculerGeometrieHaut({
+        hautVue: this.contentEl.getBoundingClientRect().top,
+        hautEntete: rectEntete ? rectEntete.top : null,
+        basEntete: rectEntete ? rectEntete.bottom : null,
+        gaucheEntete: groupeGauche
+          ? groupeGauche.getBoundingClientRect().right : null,
+        droiteEntete: groupeDroite
+          ? groupeDroite.getBoundingClientRect().left : null,
+        zoneSure, zoneSureBas, insetHautNatif,
+        chromeNative: doc.body.classList.contains("has-native-chrome"),
+        navNativeMasquee: this.plugin.navigationNativeMasquee(),
+      });
+      if (feuille) {
+        feuille.style.setProperty("--decalage-haut-obsidian",
+          this.geometrieHaut.decalage + "px");
+      }
+      return this.geometrieHaut;
+    }
+
+    repondre(message) {
+      if (this.iframe && this.iframe.contentWindow) {
+        this.iframe.contentWindow.postMessage(message, "*");
+      }
+    }
+
+    envoyerGeometrie() {
+      this.repondre({ type: "card-maker:geometrie",
+        geometrie: this.geometrieHaut });
+    }
+
+    geometrieClavierParent() {
+      const rect = this.iframe
+        ? this.iframe.getBoundingClientRect() : null;
+      const win = this.contentEl.ownerDocument.defaultView;
+      const vv = win.visualViewport;
+      return calculerGeometrieClavier({
+        innerHeight: win.innerHeight,
+        innerWidth: win.innerWidth,
+        vvHeight: vv ? vv.height : null,
+        vvOffsetTop: vv ? vv.offsetTop : null,
+        vvScale: vv ? vv.scale : null,
+        iframeTop: rect ? rect.top : null,
+        iframeBottom: rect ? rect.bottom : null,
+      });
+    }
+
+    envoyerGeometrieClavier(raison) {
+      const geometrie = this.geometrieClavierParent();
+      const signature = [geometrie.innerH, geometrie.vvH,
+        geometrie.vvOffsetTop, geometrie.iframeTop,
+        geometrie.iframeBottom].join("/");
+      if (signature === this.derniereGeometrieClavier) return;
+      this.derniereGeometrieClavier = signature;
+      this.repondre({ type: "card-maker:geometrie-clavier",
+        raison, geometrie });
+    }
+
+    sonderGeometrieClavier() {
+      if (this.sondageClavier) return;
+      const win = this.contentEl.ownerDocument.defaultView;
+      const debut = performance.now();
+      const pas = () => {
+        this.envoyerGeometrieClavier("sondage");
+        if (performance.now() - debut < 1000) {
+          this.sondageClavier = win.requestAnimationFrame(pas);
+        } else {
+          this.sondageClavier = null;
+        }
+      };
+      this.sondageClavier = win.requestAnimationFrame(pas);
+    }
+
+    async envoyerEtat() {
+      // Amorcer la signature clavier sans envoyer : le sondage
+      // au focus ne transmet que le changement reel, sinon la
+      // geometrie inchangee annulerait l'anticipation apprise.
+      const g = this.geometrieClavierParent();
+      this.derniereGeometrieClavier = [g.innerH, g.vvH,
+        g.vvOffsetTop, g.iframeTop, g.iframeBottom].join("/");
+      const etat = await this.plugin.etatPourIframe();
+      this.repondre({ type: "card-maker:etat", etat });
+      this.envoyerGeometrie();
+      return etat;
+    }
+
+    async surMessage(e) {
+      if (!this.iframe || e.source !== this.iframe.contentWindow) return;
+      const data = e.data || {};
+      if (data.type === "card-maker:pret") {
+        this.appliquerGeometrieHaut();
+        await this.envoyerEtat();
+        return;
+      }
+      if (data.type === "card-maker:etat-interface") {
+        this.etatInterface = data.etat || this.etatInterface;
+        return;
+      }
+      if (data.type !== "card-maker:intention") return;
+      const resultat = await this.plugin.executerIntention(
+        this, data.intention, data.payload || {});
+      this.repondre({ type: "card-maker:resultat",
+        id: data.id, resultat });
+    }
+  }
 
   class CardMakerSettingTab extends PluginSettingTab {
     constructor(app, plugin) {
@@ -3759,7 +3906,11 @@ function createPlugin(CoreInput, obsidianInput) {
         name: "Exporter la planche HTML des cartes filtrées",
         callback: async () => {
           const view = this.activeView();
-          const cards = view ? view.filteredCards() : await this.loadCards();
+          const chemins = view && view.etatInterface
+            ? view.etatInterface.cheminsFiltres : null;
+          const toutes = await this.loadCards();
+          const cards = chemins && chemins.length
+            ? toutes.filter((c) => chemins.includes(c.path)) : toutes;
           await this.exportSheet(cards);
         },
       });
@@ -3789,7 +3940,9 @@ function createPlugin(CoreInput, obsidianInput) {
           }
           // Ne pas ecraser un formulaire en cours de saisie.
           const view = this.activeView();
-          if (view && (view.editing || view.pendingWrite || view.conflict)) return;
+          const etat = view && view.etatInterface;
+          if (etat && (etat.editing || etat.pendingWrite ||
+              etat.conflict)) return;
           if (file && this.isCardPath(file.path)) refresh();
         })
       );
@@ -3798,8 +3951,9 @@ function createPlugin(CoreInput, obsidianInput) {
       this.registerEvent(this.app.workspace.on("layout-change", () => {
         for (const feuille of
             this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-          if (feuille.view && feuille.view.appliquerGeometrie) {
-            feuille.view.appliquerGeometrie();
+          if (feuille.view && feuille.view.appliquerGeometrieHaut) {
+            feuille.view.appliquerGeometrieHaut();
+            feuille.view.envoyerGeometrie();
           }
         }
         this.majChrome();
@@ -3810,7 +3964,6 @@ function createPlugin(CoreInput, obsidianInput) {
 
     onunload() {
       if (this.assetsTimer) clearTimeout(this.assetsTimer);
-      this.retirerPolicesAssets();
       if (typeof core.setAssets === "function") {
         try { core.setAssets(null); } catch (error) { /* repli. */ }
       }
@@ -3828,6 +3981,8 @@ function createPlugin(CoreInput, obsidianInput) {
           normalizeVaultPath(saved.assetsFolder) ||
           DEFAULT_SETTINGS.assetsFolder,
         writeEnabled: saved.writeEnabled === true,
+        hauteurClavier: Math.max(0, Math.min(430,
+          Math.round(Number(saved.hauteurClavier) || 0))),
       };
     }
 
@@ -3873,22 +4028,206 @@ function createPlugin(CoreInput, obsidianInput) {
 
     refreshViews() {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-        const view = leaf.view;
-        if (view && !view.editing && !view.pendingWrite && !view.conflict) {
-          view.reload(true);
-        }
+        if (leaf.view && leaf.view.envoyerEtat) leaf.view.envoyerEtat();
       }
     }
 
-    // Re-rendu seul, sans relire les notes : apres un chargement
-    // d'assets, polices et logos s'appliquent sans redemarrage.
-    renderViews() {
-      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-        const view = leaf.view;
-        if (view && !view.editing && !view.pendingWrite && !view.conflict) {
-          view.render();
+    renderViews() { this.refreshViews(); }
+
+    async etatPourIframe() {
+      return {
+        cards: await this.loadCards(),
+        settings: Object.assign({}, this.settings),
+        assetsState: this.assetsState,
+        hauteurClavier: this.settings.hauteurClavier || 0,
+      };
+    }
+
+    cheminEcritureValide(path) {
+      const clean = normalizeVaultPath(path);
+      if (!clean) return false;
+      const folderAssets =
+        normalizeVaultPath(this.settings.assetsFolder) ||
+        DEFAULT_SETTINGS.assetsFolder;
+      if (clean === folderAssets + "/assets.json") return true;
+      return this.isCardPath(clean) && clean.endsWith(".md");
+    }
+
+    async executerIntention(view, intention, payload) {
+      try {
+        switch (intention) {
+          case "recharger":
+            return { ok: true, etat: await this.etatPourIframe() };
+          case "notice":
+            new Notice(String(payload.message || ""));
+            return { ok: true };
+          case "fermer":
+            this.fermerCardMaker(view.leaf);
+            return { ok: true };
+          case "panneau-git":
+            this.ouvrirPanneauDroitGit();
+            return { ok: true };
+          case "clavier-focus":
+            view.sonderGeometrieClavier();
+            return { ok: true };
+          case "hauteur-clavier": {
+            const hauteur = Math.max(0, Math.min(430,
+              Math.round(Number(payload.hauteur) || 0)));
+            if (hauteur && hauteur !== this.settings.hauteurClavier) {
+              this.settings.hauteurClavier = hauteur;
+              await this.saveSettings();
+            }
+            return { ok: true };
+          }
+          case "exporter": {
+            const toutes = await this.loadCards();
+            const chemins = payload.chemins || [];
+            const cards = chemins.length
+              ? toutes.filter((c) => chemins.includes(c.path)) : toutes;
+            await this.exportSheet(cards);
+            return { ok: true };
+          }
+          case "ecrire":
+            return await this.executerEcriture(payload);
+          case "creer-icone":
+            return await this.preparerIcone(payload.nom);
+          case "annuler-reponse":
+            return await this.annulerReponseParent(payload);
+          default:
+            return { ok: false, message: "Intention inconnue." };
         }
+      } catch (error) {
+        return { ok: false,
+          message: (error && error.message) || "Échec." };
       }
+    }
+
+    async executerEcriture(payload) {
+      if (!this.settings.writeEnabled) {
+        return { ok: false,
+          message: "Écriture désactivée dans les réglages Card Maker." };
+      }
+      if (!this.cheminEcritureValide(payload.path)) {
+        return { ok: false,
+          message: "Chemin hors du dossier réglé, écriture refusée. " +
+            "Brouillon conservé ci-dessous." };
+      }
+      const file = this.app.vault.getAbstractFileByPath(payload.path);
+      if (!file) {
+        this.drafts[payload.path] = payload;
+        return { ok: false,
+          message: "Le fichier n'existe plus dans le vault. " +
+            "Brouillon conservé ci-dessous." };
+      }
+      const resultat = await EcriturePartagee.ecrireSiInchange({
+        lire: async () => {
+          const current = await this.app.vault.read(file);
+          const baseHash = payload.baseHash ||
+            (await sha256Hex(payload.baseContent));
+          if ((await sha256Hex(current)) !== baseHash) return current;
+          return this.app.vault.read(file);
+        },
+        ecrire: (contenu) => this.app.vault.modify(file, contenu),
+        baseHash: payload.baseHash || null,
+        baseContent: payload.baseContent,
+        newContent: payload.newContent,
+      });
+      if (!resultat.ok) {
+        this.drafts[payload.path] = payload;
+        return { ok: false,
+          message: "Le fichier a changé depuis sa lecture, empreinte " +
+            "différente. Rien n'a été écrit. Votre brouillon est " +
+            "conservé ci-dessous." };
+      }
+      delete this.drafts[payload.path];
+      const options = payload.options || {};
+      if (options.type === "icone") {
+        const folderAssets =
+          normalizeVaultPath(this.settings.assetsFolder) ||
+          DEFAULT_SETTINGS.assetsFolder;
+        for (const extra of options.extraFiles || []) {
+          const clean = normalizeVaultPath(extra.path);
+          if (clean && clean.startsWith(folderAssets + "/") &&
+              !this.app.vault.getAbstractFileByPath(clean) &&
+              this.app.vault.create) {
+            await this.app.vault.create(clean, extra.content);
+          }
+        }
+        await this.chargerAssets("icone");
+      }
+      return { ok: true, etat: await this.etatPourIframe() };
+    }
+
+    async preparerIcone(nom) {
+      const propre = String(nom || "").replace(/\s+/g, " ").trim();
+      const jeton = "[icône " + propre + "]";
+      const suggestion = { cible: jeton, titre: propre };
+      if (!this.settings.writeEnabled) {
+        new Notice("Icône « " + propre + " » insérée en jeton, " +
+          "non enregistrée : écriture désactivée dans les réglages.");
+        return { ok: true, suggestion };
+      }
+      const folder = normalizeVaultPath(this.settings.assetsFolder) ||
+        "Cartes/assets";
+      const manifestPath = folder + "/assets.json";
+      const file = this.app.vault.getAbstractFileByPath(manifestPath);
+      if (!file) {
+        new Notice("Manifeste assets introuvable, icône non enregistrée.");
+        return { ok: true, suggestion };
+      }
+      const actuel = await this.app.vault.read(file);
+      let data;
+      try { data = JSON.parse(actuel); } catch (error) { data = null; }
+      if (!data || typeof data !== "object") {
+        new Notice("Manifeste assets illisible, icône non enregistrée.");
+        return { ok: true, suggestion };
+      }
+      data.icons = data.icons || {};
+      const fichierIcone = "icons/" + slugIcone(propre) + ".svg";
+      data.icons["logo:" + propre] =
+        { file: fichierIcone, color: "#f07d1a" };
+      const placeholder =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+        '<circle cx="50" cy="50" r="38" fill="none" ' +
+        'stroke="currentColor" stroke-width="7"/>' +
+        '<text x="50" y="63" text-anchor="middle" font-size="42" ' +
+        'font-weight="700" fill="currentColor">?</text></svg>\n';
+      return { ok: true, suggestion, pendingWrite: {
+        path: manifestPath,
+        baseHash: await sha256Hex(actuel),
+        baseContent: actuel,
+        newContent: JSON.stringify(data, null, 2) + "\n",
+        label: "Créer l'icône « " + propre + " », repli générique",
+        approbation: false,
+        questions: [],
+        options: { type: "icone", extraFiles: [{
+          path: folder + "/" + fichierIcone, content: placeholder }] },
+      } };
+    }
+
+    async annulerReponseParent(payload) {
+      if (!this.settings.writeEnabled) {
+        return { ok: false,
+          message: "Écriture désactivée dans les réglages Card Maker." };
+      }
+      if (!this.cheminEcritureValide(payload.path)) {
+        return { ok: false, message: "Chemin hors du dossier réglé." };
+      }
+      const file = this.app.vault.getAbstractFileByPath(payload.path);
+      if (!file) {
+        return { ok: false,
+          message: "Le fichier n'existe plus, annulation impossible." };
+      }
+      const current = await this.app.vault.read(file);
+      const restaure = annulerReponseQuestion(current,
+        { texte: payload.question }, payload.bloc);
+      if (restaure === null) {
+        return { ok: false,
+          message: "Annulation refusée : le bloc enregistré a changé " +
+            "ou est introuvable. Rien n'a été écrit." };
+      }
+      await this.app.vault.modify(file, restaure);
+      return { ok: true, etat: await this.etatPourIframe() };
     }
 
     isAssetsPath(path) {
@@ -3935,24 +4274,6 @@ function createPlugin(CoreInput, obsidianInput) {
       }, 600);
     }
 
-    retirerPolicesAssets() {
-      const doc = this.documentPrincipal();
-      if (doc && doc.fonts && typeof doc.fonts.delete === "function") {
-        for (const face of this.assetFontFaces) {
-          try { doc.fonts.delete(face); } catch (error) { /* deja retiree. */ }
-        }
-      }
-      this.assetFontFaces = [];
-      if (this.assetFontStyleEl) {
-        try { this.assetFontStyleEl.remove(); } catch (error) { /* parti. */ }
-        this.assetFontStyleEl = null;
-      }
-    }
-
-    // Charge le bundle d'assets du dossier regle : polices au document,
-    // icones au moteur si Core.setAssets existe (feature-detection,
-    // aucun crash sinon). Repli propre et Notice unique par session
-    // si le manifeste est absent ou illisible a l'ouverture de la vue.
     async chargerAssets(raison) {
       const seq = ++this.assetsLoadSeq;
       const folder =
@@ -3968,34 +4289,6 @@ function createPlugin(CoreInput, obsidianInput) {
           errors: ["lecture impossible : " + (error && error.message)] };
       }
       if (seq !== this.assetsLoadSeq) return this.assetsState;
-      this.retirerPolicesAssets();
-      let fontsLoaded = 0;
-      if (bundle.fonts.length) {
-        const doc = this.documentPrincipal();
-        const win = doc && doc.defaultView;
-        const applied = await applyAssetFonts(bundle.fonts, {
-          document: doc,
-          FontFace: win && win.FontFace,
-        });
-        if (seq !== this.assetsLoadSeq) {
-          // Chargement supplante pendant l'application des polices :
-          // retirer ce qui vient d'etre ajoute, l'autre chargement
-          // fait foi.
-          this.assetFontFaces = applied.faces;
-          this.assetFontStyleEl = applied.styleEl;
-          this.retirerPolicesAssets();
-          return this.assetsState;
-        }
-        fontsLoaded = applied.loaded;
-        this.assetFontFaces = applied.faces;
-        this.assetFontStyleEl = applied.styleEl;
-        bundle.errors.push.apply(bundle.errors, applied.errors);
-        if (fontsLoaded < bundle.fonts.length &&
-            bundle.status === "ok") {
-          bundle.status = "partial";
-        }
-      }
-      bundle.fontCount = fontsLoaded;
       let moteurOk = typeof core.setAssets === "function";
       if (moteurOk) {
         try {
@@ -4006,8 +4299,6 @@ function createPlugin(CoreInput, obsidianInput) {
         }
       }
       if (!moteurOk && bundle.iconCount) {
-        // Icones lues mais moteur sans setAssets : polices quand meme
-        // appliquees, logos generiques conserves, etat signale.
         if (bundle.status === "ok") bundle.status = "partial";
         bundle.errors.push("moteur sans chargeur d'icones");
       }
@@ -4052,9 +4343,16 @@ function createPlugin(CoreInput, obsidianInput) {
     ficheOuverte() {
       for (const feuille of
           this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-        if (feuille.view && feuille.view.selectedPath) return true;
+        if (feuille.view && feuille.view.etatInterface &&
+            feuille.view.etatInterface.selectedPath) return true;
       }
       return false;
+    }
+
+    navigationNativeMasquee() {
+      const doc = this.documentPrincipal();
+      return Boolean(doc && doc.body &&
+        doc.body.classList.contains("is-hidden-nav"));
     }
 
     majChrome() {
@@ -4097,14 +4395,18 @@ function createPlugin(CoreInput, obsidianInput) {
         .setIcon("refresh-cw")
         .onClick(() => {
           const view = this.activeView();
-          if (view) view.reload(true);
+          if (view) view.envoyerEtat();
         }));
       menu.addItem((item) => item
         .setTitle("Exporter la planche HTML des cartes filtrées")
         .setIcon("download")
         .onClick(async () => {
           const view = this.activeView();
-          const cards = view ? view.filteredCards() : await this.loadCards();
+          const chemins = view && view.etatInterface
+            ? view.etatInterface.cheminsFiltres : null;
+          const toutes = await this.loadCards();
+          const cards = chemins && chemins.length
+            ? toutes.filter((c) => chemins.includes(c.path)) : toutes;
           await this.exportSheet(cards);
         }));
       menu.addItem((item) => item
@@ -4217,6 +4519,7 @@ function createPlugin(CoreInput, obsidianInput) {
   }
 
   CardMakerPlugin.View = CardMakerView;
+  CardMakerPlugin.Interface = CardMakerInterface;
   CardMakerPlugin.SettingTab = CardMakerSettingTab;
   return CardMakerPlugin;
 }
