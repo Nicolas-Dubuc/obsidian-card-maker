@@ -129,19 +129,27 @@
     cliquerTexte(".omc-btn-filtres", "Filtres");
   }
   if (["fiche", "fiche-face-pleine", "fiche-question-chat",
-       "confirmation", "fiche-enregistrer",
+       "confirmation", "fiche-enregistrer", "fiche-apres-fleche",
        "fiche-chat-clavier", "chat-clavier"].includes(scenario)) {
     // Fiche simple : premiere carte En cours, sans question.
     // Autres scenarios : carte a deux questions pending, la
     // page unique montre hero, champs, questions et chat sur
     // la question la plus recente pas repondue.
-    const rangee = scenario === "fiche" || scenario === "fiche-face-pleine"
+    const rangee = scenario === "fiche" || scenario === "fiche-face-pleine" ||
+        scenario === "fiche-apres-fleche"
       ? document.querySelector(".omc-rangee")
       : Array.from(document.querySelectorAll(".omc-rangee"))
           .find((r) => r.textContent.includes("SYN-E03")) ||
         document.querySelector(".omc-rangee");
     if (rangee) rangee.click();
     await attendre(30);
+    if (scenario === "fiche-apres-fleche") {
+      // Fleche suivante : fiche remplacee en place, capture
+      // de la deuxieme carte sans passage par la liste.
+      const navs = document.querySelectorAll(".omc-btn-nav");
+      if (navs[1]) navs[1].click();
+      await attendre(30);
+    }
     if (scenario === "fiche-face-pleine") {
       // Toucher la face miniature : pleine largeur meme page.
       const faceHero = document.querySelector(".cm-hero-face");
@@ -302,11 +310,38 @@
       segmentTest.querySelector(".omc-segment-label"), "segment");
     segmentTest.remove();
 
+    // Isolation vers le document hote, flash chrome natif
+    // video 31 dec. 2026 : ecouteur document temoin, aucun
+    // toucher de la vue ne doit lui parvenir, pendant que le
+    // geste chrome et les boutons fonctionnent toujours.
+    // touchmove reste libre, defilement intact.
+    const recusHote = {};
+    for (const type of ["pointerdown", "pointerup", "touchstart",
+         "touchend", "click", "touchmove"]) {
+      recusHote[type] = 0;
+      document.addEventListener(type, () => { recusHote[type]++; });
+    }
+    for (const type of ["pointerdown", "pointerup", "touchstart",
+         "touchend", "touchmove"]) {
+      // Sur un bouton, interactif pour le geste chrome : les
+      // pointer synthetiques ne polluent pas son etat de tap.
+      q(".omc-onglet").dispatchEvent(
+        new Event(type, { bubbles: true }));
+    }
+    ok(recusHote.pointerdown === 0 && recusHote.pointerup === 0 &&
+      recusHote.touchstart === 0 && recusHote.touchend === 0,
+      "isolation pointer et touch stoppes avant le document");
+    ok(recusHote.touchmove === 1, "touchmove non stoppe");
+    // Le pointer synthetique arme le garde anti-double du
+    // geste chrome 700 ms : attendre avant le tap vide click.
+    await attendre(750);
     // Tap vide bascule le chrome, scroll du shell le masque.
     q(".omc-entete").click();
     ok(q(".cm-shell").classList.contains("omc-chrome-masque"), "tap vide masque");
     q(".omc-entete").click();
     ok(!q(".cm-shell").classList.contains("omc-chrome-masque"), "tap vide reaffiche");
+    ok(recusHote.click === 0,
+      "isolation click stoppe avant le document, tap vide fonctionne");
     q(".cm-shell").scrollTop = 200;
     q(".cm-shell").dispatchEvent(new Event("scroll", { bubbles: true }));
     await attendre(30);
@@ -320,6 +355,11 @@
     q(".omc-rangee").click(); touchers++;
     await attendre(30);
     ok(Boolean(q(".omc-fiche")), "fiche ouverte");
+    ok(recusHote.click === 0,
+      "clic rangee execute, document jamais appele");
+    ok(getComputedStyle(q(".omc-fiche")).animationName ===
+      "omc-fiche-entre",
+      "ouverture depuis la liste garde son animation d'entree");
     ok(!q(".omc-dock"), "dock retire fiche ouverte");
     ok(!q(".omc-fiche .omc-segmente"), "aucun segment Face Modifier Questions");
     ok(Boolean(q(".cm-hero-face svg")), "hero face a gauche");
@@ -510,9 +550,29 @@
     await attendre(20);
     ok(q(".cm-hero").classList.contains("cm-hero-face-pleine"),
       "face agrandie avant changement de carte");
+    // Fleche sans passage par la liste, retour 31 dec. 2026 :
+    // noeud liste identique avant et apres, fiche remplacee
+    // en place sans animation d'entree, dock reste retire.
+    const shellAvantFleche = q(".cm-shell");
+    const rangeeAvantFleche = q(".omc-rangee");
+    const nomAvantFleche = q(".cm-hero-nom").textContent;
     qa(".omc-btn-nav")[1].click();
     await attendre(20);
     ok(q(".omc-position").textContent === "2 sur 6", "suivante 2 sur 6");
+    ok(q(".cm-shell") === shellAvantFleche &&
+      q(".omc-rangee") === rangeeAvantFleche,
+      "fleche sans re-rendu, noeud liste identique");
+    ok(q(".omc-fiche").classList.contains("cm-fiche-sans-entree") &&
+      getComputedStyle(q(".omc-fiche")).animationName === "none",
+      "fleche fiche sans animation d'entree");
+    ok(q(".cm-hero-nom").textContent.length > 0 &&
+      q(".cm-hero-nom").textContent !== nomAvantFleche,
+      "fleche nouvelle carte affichee");
+    ok(!q(".omc-dock") &&
+      q(".cm-shell").classList.contains("omc-fiche-ouverte"),
+      "fleche dock reste retire");
+    ok(q(".omc-fiche-scroll").scrollTop === 0,
+      "fleche scroll fiche remis en haut");
     ok(!q(".cm-hero").classList.contains("cm-hero-face-pleine") &&
       Math.abs(q(".cm-hero-face").getBoundingClientRect().width - 132) <= 1 &&
       q(".cm-hero-face-pastille-label").textContent === "Agrandir",

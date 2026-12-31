@@ -5536,6 +5536,7 @@ function createPlugin(CoreInput, obsidianInput) {
       this.loading = false;
       this.chromeInterface = null;
       this.observateurFaces = null;
+      this.isolationHote = null; // stopPropagation vers l'hote
     }
 
     getViewType() { return VIEW_TYPE; }
@@ -5588,6 +5589,7 @@ function createPlugin(CoreInput, obsidianInput) {
           if (panneau) panneau.remove();
         },
       });
+      this.poserIsolationHote();
       if (win && this.registerDomEvent) {
         // Le webview retrecit quand le clavier iOS ouvre, vue
         // directe sans iframe : le retrecissement porte deja la
@@ -5613,6 +5615,7 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     async onClose() {
+      this.retirerIsolationHote();
       if (this.chromeInterface) this.chromeInterface.destroy();
       if (this.observateurFaces) this.observateurFaces.disconnect();
       const feuille = this.contentEl.closest(".workspace-leaf");
@@ -5620,6 +5623,43 @@ function createPlugin(CoreInput, obsidianInput) {
       this.plugin.restaurerNavigationNative();
       this.plugin.majChrome();
       if (this.contentEl.empty) this.contentEl.empty();
+    }
+
+    // Isolation des evenements vers le document hote, video
+    // Nicolas 31 dec. 2026 : en DOM direct, toucher en haut ou
+    // en bas fait flasher le chrome natif Obsidian, barre de
+    // statut et Dynamic Island, puis l'observateur remasque.
+    // L'explorateur en iframe ne laisse rien remonter, aucun
+    // flash. Ici, ecouteurs en phase bulle sur contentEl,
+    // poses apres le geste chrome partage pour que ses
+    // gestionnaires sur le meme element tournent toujours :
+    // le toucher est traite par la vue, boutons, chips, chat,
+    // autocomplete, tap vide et scroll du geste chrome, puis
+    // stoppe avant le document hote, qui ne revele donc pas
+    // son chrome. touchmove et clavier non stoppes, defilement
+    // et saisie intacts. Modales et menus Obsidian vivent hors
+    // contentEl, inchanges. Si l'hote ecoute en capture ou au
+    // niveau natif webview, ceci ne suffira pas au doigt et la
+    // route restante serait l'iframe comme l'explorateur.
+    poserIsolationHote() {
+      if (this.isolationHote) return;
+      const stopper = (event) => event.stopPropagation();
+      const types = ["pointerdown", "pointerup", "touchstart",
+        "touchend", "click"];
+      for (const type of types) {
+        this.contentEl.addEventListener(type, stopper,
+          { passive: true });
+      }
+      this.isolationHote = { stopper, types };
+    }
+
+    retirerIsolationHote() {
+      if (!this.isolationHote) return;
+      for (const type of this.isolationHote.types) {
+        this.contentEl.removeEventListener(type,
+          this.isolationHote.stopper, { passive: true });
+      }
+      this.isolationHote = null;
     }
 
     onPaneMenu(menu) {
@@ -6335,20 +6375,45 @@ function createPlugin(CoreInput, obsidianInput) {
       this.editing = false;
       this.brouillon = {};
       this.questionChoisie = null;
-      this.render();
-      const scrollFiche = this.contentEl.querySelector(".omc-fiche-scroll");
+      // Remplacement de la seule fiche en place, retour
+      // Nicolas 31 dec. 2026 : un render complet remontait la
+      // liste sous la fiche et la fiche recreee rejouait son
+      // animation d'entree, la liste se voyait pendant
+      // l'entree. Ici la liste montee dessous n'est pas
+      // touchee, la nouvelle fiche entre sans animation,
+      // scroll en haut, dock reste retire, brouillons de chat
+      // par carte et question conserves, face miniature.
+      // L'ouverture depuis la liste garde son animation.
+      const shell = this.shellEl();
+      const ancienne = shell && shell.querySelector(".omc-fiche");
+      const card = this.selectedCard();
+      if (!shell || !ancienne || !card) {
+        this.render();
+        return;
+      }
+      const nouvelle = this.renderFiche(null, card,
+        { sansAnimation: true });
+      ancienne.replaceWith(nouvelle);
+      shell.classList.add("omc-fiche-ouverte");
+      const scrollFiche = nouvelle.querySelector(".omc-fiche-scroll");
       if (scrollFiche) scrollFiche.scrollTop = 0;
+      this.majHauteurBasFiche(shell);
+      if (this.chromeInterface) this.chromeInterface.apply();
     }
 
-    renderFiche(shell, card) {
+    renderFiche(shell, card, options) {
       // Fiche fixe du module composants sans segments : en-tete
       // statut et X comme la page de livre, dock retire par
       // omc-fiche-ouverte sur la racine, une seule page
       // defilante, pile basse barre d'actions plus chat.
+      // Shell null : fiche construite detachee et retournee,
+      // pour le remplacement en place par les fleches.
       const statutBrouillon = this.brouillon.statut || card.statut;
       const fiche = ComposantsPartages.fiche({
         document, icone: iconePartagee,
-        classe: "cm-fiche-livre",
+        classe: "cm-fiche-livre" +
+          (options && options.sansAnimation
+            ? " cm-fiche-sans-entree" : ""),
         ariaLabel: "Fiche " + (card.nom || card.id || ""),
         sur: STATUT_LABELS[statutBrouillon] || statutBrouillon ||
           "Sans statut",
@@ -6389,7 +6454,8 @@ function createPlugin(CoreInput, obsidianInput) {
         bas.appendChild(this.renderChatQuestion(card));
       }
       fiche.appendChild(bas);
-      shell.appendChild(fiche);
+      if (shell) shell.appendChild(fiche);
+      return fiche;
     }
 
     // Hauteur reelle de la pile basse, barre d'actions plus

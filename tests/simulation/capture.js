@@ -98,6 +98,7 @@ async function main() {
     ["confirmation", "?vue=confirmation"],
     ["fiche-enregistrer", "?vue=fiche-enregistrer"],
     ["fiche-chat-clavier", "?vue=fiche-chat-clavier"],
+    ["fiche-apres-fleche", "?vue=fiche-apres-fleche"],
   ];
   const chrome = findChrome();
   const port = 9400 + Math.floor(Math.random() * 400);

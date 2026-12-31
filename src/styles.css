@@ -377,6 +377,10 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
    d'actions au-dessus du chat. La fiche elle-meme est le
    composant partage, sans segments. */
 .cm-fiche-livre .omc-fiche-titre { display: none; }
+/* Changement de carte par fleche : fiche remplacee en place,
+   aucune animation d'entree, sinon la liste montee dessous se
+   voit pendant l'entree, retour Nicolas 31 dec. 2026. */
+.cm-fiche-sans-entree { animation: none; }
 .cm-fiche-livre .omc-fiche-tete {
   align-items: center;
   padding-bottom: 4px;
