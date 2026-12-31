@@ -404,6 +404,11 @@ function richParas(text) {
       .replace(/\[logo ([^\]]+)\]/g, " \u0001L:$1\u0001 ")
       // Jeton generique du @ icones, 30 dec. 2026 : [icône Nom]
       // se rend comme un logo nomme, assets ou repli generique.
+      // Alias structurels : sablier et passifs retrouvent leur
+      // vraie cle moteur au lieu d'un logo inconnu.
+      .replace(/\[icône sablier\]/gi, " \u0001S\u0001 ")
+      .replace(/\[icône passif (ap|ep|activer|bureau)\]/gi,
+        " \u0001PA:$1\u0001 ")
       .replace(/\[icône ([^\]]+)\]/g, " \u0001L:$1\u0001 ");
     var toks = [];
     s.split(/\s+/).filter(Boolean).forEach(function (w) {
@@ -411,6 +416,10 @@ function richParas(text) {
         var inner = w.slice(1, -1);
         if (inner === "E") toks.push(["eclair", null]);
         else if (inner === "P") toks.push(["employe", null]);
+        else if (inner === "S") toks.push(["sablier", null]);
+        else if (inner.indexOf("PA:") === 0) {
+          toks.push(["passif", inner.slice(3).toLowerCase()]);
+        }
         else if (inner.indexOf("L:") === 0) toks.push(["logo", inner.slice(2)]);
         return;
       }
@@ -615,6 +624,14 @@ Tree.prototype.richLines = function (key, text, x, y, maxW, size, lineH,
         words.push("[picto employé]");
         self.icon(x + tx, y + i * lineH, lineH,
           rolePrefix + "_employe", "employe");
+      } else if (tok[0] === "sablier") {
+        words.push("[icône sablier]");
+        self.icon(x + tx, y + i * lineH, lineH,
+          rolePrefix + "_sablier", "sablier");
+      } else if (tok[0] === "passif") {
+        words.push("[icône passif " + tok[1] + "]");
+        self.icon(x + tx, y + i * lineH, lineH,
+          rolePrefix + "_passif_" + tok[1], "passif:" + tok[1]);
       }
     });
     plain.push(words.join(" "));

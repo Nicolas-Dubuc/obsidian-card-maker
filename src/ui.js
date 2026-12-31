@@ -2710,10 +2710,11 @@ function createPlugin(CoreInput, obsidianInput) {
     // Autocomplete partage parametre par declencheur : [[ les
     // cartes en wikilien, @ les icones en jeton moteur, creation
     // d'icone sur le fly avec diff, jamais d'ecriture silencieuse.
-    installerAutocompleteCartesIcones(champ, conteneur) {
+    installerAutocompleteCartesIcones(champ, conteneur, typesAutorises) {
       return AutocompletePartage.installerAutocomplete({
         champ,
         conteneur,
+        typesAutorises: typesAutorises || null,
         suggestionsPour: (type) => type === "@"
           ? suggestionsIcones(this.plugin.assetsState)
           : suggestionsCartes(this.cards),
@@ -2906,7 +2907,12 @@ function createPlugin(CoreInput, obsidianInput) {
       input.addEventListener("input", () => { this.brouillon[field] = input.value; });
       const wrap = h("span", "cm-champ-wrap");
       wrap.appendChild(input);
-      this.installerAutocompleteCartesIcones(input, wrap);
+      // @ icones seulement dans le Texte, seul champ rendu en
+      // texte riche. Saveur et traits sont en texte plain, un
+      // jeton y resterait litteral, aucun autocomplete la.
+      if (field === "texte") {
+        this.installerAutocompleteCartesIcones(input, wrap, ["@"]);
+      }
       return wrap;
     }
 

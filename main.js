@@ -1754,6 +1754,10 @@ const AutocompletePartage = (() => {
       etat.declencheur = declencheurLien(champ.value,
         champ.selectionStart);
       if (!etat.declencheur) { fermer(); return; }
+      if (options.typesAutorises &&
+          !options.typesAutorises.includes(etat.declencheur.type)) {
+        fermer(); return;
+      }
       const requete = etat.declencheur.requete;
       const source = options.suggestionsPour
         ? options.suggestionsPour(etat.declencheur.type)
@@ -2629,6 +2633,11 @@ function richParas(text) {
       .replace(/\[logo ([^\]]+)\]/g, " \u0001L:$1\u0001 ")
       // Jeton generique du @ icones, 30 dec. 2026 : [icône Nom]
       // se rend comme un logo nomme, assets ou repli generique.
+      // Alias structurels : sablier et passifs retrouvent leur
+      // vraie cle moteur au lieu d'un logo inconnu.
+      .replace(/\[icône sablier\]/gi, " \u0001S\u0001 ")
+      .replace(/\[icône passif (ap|ep|activer|bureau)\]/gi,
+        " \u0001PA:$1\u0001 ")
       .replace(/\[icône ([^\]]+)\]/g, " \u0001L:$1\u0001 ");
     var toks = [];
     s.split(/\s+/).filter(Boolean).forEach(function (w) {
@@ -2636,6 +2645,10 @@ function richParas(text) {
         var inner = w.slice(1, -1);
         if (inner === "E") toks.push(["eclair", null]);
         else if (inner === "P") toks.push(["employe", null]);
+        else if (inner === "S") toks.push(["sablier", null]);
+        else if (inner.indexOf("PA:") === 0) {
+          toks.push(["passif", inner.slice(3).toLowerCase()]);
+        }
         else if (inner.indexOf("L:") === 0) toks.push(["logo", inner.slice(2)]);
         return;
       }
@@ -2840,6 +2853,14 @@ Tree.prototype.richLines = function (key, text, x, y, maxW, size, lineH,
         words.push("[picto employé]");
         self.icon(x + tx, y + i * lineH, lineH,
           rolePrefix + "_employe", "employe");
+      } else if (tok[0] === "sablier") {
+        words.push("[icône sablier]");
+        self.icon(x + tx, y + i * lineH, lineH,
+          rolePrefix + "_sablier", "sablier");
+      } else if (tok[0] === "passif") {
+        words.push("[icône passif " + tok[1] + "]");
+        self.icon(x + tx, y + i * lineH, lineH,
+          rolePrefix + "_passif_" + tok[1], "passif:" + tok[1]);
       }
     });
     plain.push(words.join(" "));
@@ -6581,10 +6602,11 @@ function createPlugin(CoreInput, obsidianInput) {
     // Autocomplete partage parametre par declencheur : [[ les
     // cartes en wikilien, @ les icones en jeton moteur, creation
     // d'icone sur le fly avec diff, jamais d'ecriture silencieuse.
-    installerAutocompleteCartesIcones(champ, conteneur) {
+    installerAutocompleteCartesIcones(champ, conteneur, typesAutorises) {
       return AutocompletePartage.installerAutocomplete({
         champ,
         conteneur,
+        typesAutorises: typesAutorises || null,
         suggestionsPour: (type) => type === "@"
           ? suggestionsIcones(this.plugin.assetsState)
           : suggestionsCartes(this.cards),
@@ -6777,7 +6799,12 @@ function createPlugin(CoreInput, obsidianInput) {
       input.addEventListener("input", () => { this.brouillon[field] = input.value; });
       const wrap = h("span", "cm-champ-wrap");
       wrap.appendChild(input);
-      this.installerAutocompleteCartesIcones(input, wrap);
+      // @ icones seulement dans le Texte, seul champ rendu en
+      // texte riche. Saveur et traits sont en texte plain, un
+      // jeton y resterait litteral, aucun autocomplete la.
+      if (field === "texte") {
+        this.installerAutocompleteCartesIcones(input, wrap, ["@"]);
+      }
       return wrap;
     }
 
