@@ -83,6 +83,11 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   overflow-x: hidden;
   font-size: var(--font-ui-medium, 15px);
 }
+/* Aucun enfant du shell ne se compresse : captures iPhone
+   30 dec. 2026, en-tetes Cartes, En cours et Sets coupes en
+   haut parce que le flex retrecissait l'en-tete sous la liste
+   longue. Hauteurs auto, le scroll porte le depassement. */
+.cm-shell > * { flex: 0 0 auto; }
 
 /* Pastilles metier, variantes du composant partage. */
 .omc-pastille-statut-approuvee {
@@ -131,17 +136,20 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 .cm-miniature .cm-face svg { max-height: 112px; max-width: 84px; }
 .cm-rangee-carte .omc-rangee-sur { color: var(--cm-orange-clair); }
 .cm-rangee-carte .omc-rangee-meta { color: var(--cm-texte-doux); }
+.cm-rangee-carte .omc-rangee-titre { min-height: 2.44em; }
 
 /* Vue Cartes : grille 2 colonnes, face uniforme. */
 .cm-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+  align-items: start;
 }
 .cm-grid-item {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  height: auto;
   padding: 10px;
   border: 1px solid var(--cm-bord);
   border-radius: 16px;
@@ -156,7 +164,11 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: min(253px, calc((100vw - 40px) / 2 * 88 / 63));
+  /* Hauteur derivee de la largeur de colonne, jamais fixe en
+     vw : la grille vit dans la liste paddee, 100vw surestimait
+     et les faces debordaient sur la caption, captures iPhone. */
+  aspect-ratio: 63 / 88;
+  max-height: 253px;
   width: 100%;
   overflow: hidden;
 }
@@ -189,6 +201,9 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   font-size: 14px;
   font-weight: 600;
   line-height: 1.3;
+  /* Reserve deux lignes comme le titre Livres explorateur,
+     titres complets, aucun chevauchement de pastilles. */
+  min-height: 2.6em;
   overflow-wrap: anywhere;
 }
 .cm-caption-pastilles { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
@@ -208,7 +223,9 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 }
 .cm-barre-verte { background: var(--cm-vert); }
 .cm-barre-orange { background: var(--cm-orange-vif); }
-.cm-set-barre { margin-top: 6px; }
+.cm-set-barre { margin-top: auto; padding-top: 0; width: 100%; }
+.cm-set-carte { min-height: 104px; }
+.cm-set-carte .omc-rangee-texte { min-height: 74px; }
 
 /* Vue Apercu : tuiles resume, rangees nombre et cout moyen
    avec denominateur, compactes car nombreuses. */
@@ -256,10 +273,11 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 .cm-apercu-rangee {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  min-height: 44px;
-  padding: 6px 0;
+  height: auto;
+  min-height: 52px;
+  padding: 9px 2px;
   border: 0;
   background: transparent;
   color: var(--cm-texte);
@@ -271,7 +289,7 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .cm-apercu-nom { font-size: 14px; overflow-wrap: anywhere; }
 .cm-apercu-barre { flex: 1 1 auto; }
@@ -385,7 +403,11 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   overflow-wrap: anywhere;
 }
 .cm-question-autres { display: flex; flex-direction: column; gap: 9px; }
-.cm-question-bouton { width: 100%; text-align: left; cursor: pointer; font: inherit; }
+.cm-question-bouton {
+  width: 100%; height: auto; text-align: left; cursor: pointer;
+  font: inherit; white-space: normal; justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
 .cm-banner-annuler {
   display: flex;
   align-items: center;
@@ -579,3 +601,6 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
 .cm-diff-same { color: var(--cm-texte-doux); }
 .cm-diff-info { color: var(--cm-texte-doux); font-style: italic; }
 .cm-draft { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+
+.cm-champ-wrap { position: relative; display: block; }
+.cm-champ-wrap .cm-textarea { width: 100%; }

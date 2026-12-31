@@ -401,7 +401,10 @@ function richParas(text) {
     var s = para
       .replace(/\[icône éclair\]/g, " \u0001E\u0001 ")
       .replace(/\[picto employé\]/g, " \u0001P\u0001 ")
-      .replace(/\[logo ([^\]]+)\]/g, " \u0001L:$1\u0001 ");
+      .replace(/\[logo ([^\]]+)\]/g, " \u0001L:$1\u0001 ")
+      // Jeton generique du @ icones, 30 dec. 2026 : [icône Nom]
+      // se rend comme un logo nomme, assets ou repli generique.
+      .replace(/\[icône ([^\]]+)\]/g, " \u0001L:$1\u0001 ");
     var toks = [];
     s.split(/\s+/).filter(Boolean).forEach(function (w) {
       if (w[0] === "\u0001" && w[w.length - 1] === "\u0001") {

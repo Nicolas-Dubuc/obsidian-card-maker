@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=402, initial-scale=1">
 <title>Card Maker simulation 402x874</title>
+<style>
+  /* CSS hote Obsidian emule, charge avant le plugin comme dans
+     l'app : boutons a hauteur d'input, nowrap, centrage. C'est
+     lui qui clippait les rangees sur iPhone le 30 dec. 2026,
+     la simulation sans lui passait a cote du defaut reel. */
+  button { height: 40px; padding: 4px 12px; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px; }
+</style>
 <link rel="stylesheet" href="../../styles.css">
 <style>
   html, body { margin: 0; padding: 0; background: #232629; }
@@ -191,6 +200,15 @@
     await attendre(250);
     ok(qa(".cm-miniature svg").length > 0, "faces miniatures paresseuses");
     ok(q(".omc-rangee-position").textContent === "1 sur 6", "position 1 sur 6");
+    // Layout iPhone 30 dec. 2026 : rangees jamais clippees sous
+    // CSS hote emule, meta visible, entete entiere.
+    ok(qa(".cm-rangee-carte").every((r) =>
+      r.getBoundingClientRect().height >= 132 &&
+      r.scrollHeight <= r.clientHeight + 1),
+      "rangees hauteur auto, aucun clipping meta");
+    const enteteRect = q(".omc-entete-titre").getBoundingClientRect();
+    ok(enteteRect.height >= 24 && enteteRect.top >= 0,
+      "entete titre entier, non compresse");
     const dock = q(".omc-dock").getBoundingClientRect();
     ok(Math.abs(dock.left - 14) < 1 && Math.abs(402 - dock.right - 14) < 1,
       "dock marges 14");
@@ -273,8 +291,22 @@
     const slots = qa(".cm-face-slot");
     ok(slots.length === 14, "14 emplacements grille");
     const hauteurs = new Set(slots.map((s) => Math.round(s.getBoundingClientRect().height)));
-    ok(hauteurs.size === 1 && [...hauteurs][0] === 253,
-      "hauteur face uniforme 253, vu " + [...hauteurs].join(","));
+    ok(hauteurs.size === 1 && [...hauteurs][0] <= 253 && [...hauteurs][0] > 180,
+      "hauteur face uniforme derivee colonne, vu " + [...hauteurs].join(","));
+    // Aucun chevauchement vertical entre items de grille, defaut
+    // iPhone 30 dec. 2026, boutons hote a hauteur fixe.
+    const itemsGrille = qa(".cm-grid-item").map((i) => i.getBoundingClientRect());
+    let chevauche = false;
+    for (let i = 0; i < itemsGrille.length; i++) {
+      for (let j = i + 1; j < itemsGrille.length; j++) {
+        const a = itemsGrille[i], b = itemsGrille[j];
+        if (a.left < b.right && b.left < a.right &&
+            a.top < b.bottom - 1 && b.top < a.bottom - 1) chevauche = true;
+      }
+    }
+    ok(!chevauche, "grille sans chevauchement, CSS hote emule");
+    ok(qa(".cm-grid-item").every((i) => i.scrollHeight <= i.clientHeight + 1),
+      "grille aucun contenu clippe");
     ok(qa(".cm-face-slot svg").length > 0, "faces rendues paresseusement");
     ok(document.body.textContent.includes("sans jamais décider"),
       "titre long complet");
@@ -379,6 +411,22 @@
     await attendre(30);
     ok(champChat.value.includes("[["), "wikilien insere");
     ok(document.activeElement === champChat, "focus garde apres autocomplete");
+    // @ icones : source icones, jeton moteur insere, pas de carte.
+    champChat.value = "gain @ecl";
+    champChat.setSelectionRange(champChat.value.length, champChat.value.length);
+    champChat.dispatchEvent(new Event("input", { bubbles: true }));
+    await attendre(30);
+    ok(!q(".omc-autocomplete").hidden &&
+      q(".omc-autocomplete").textContent.includes("Éclair"),
+      "autocomplete @ propose les icones");
+    const choixIcone = q(".omc-autocomplete-choix");
+    choixIcone.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+    choixIcone.click();
+    await attendre(30);
+    ok(champChat.value.includes("[icône éclair]"),
+      "jeton icone insere par @");
+    champChat.value = "Réponse brouillon [[reunion";
+    champChat.dispatchEvent(new Event("input", { bubbles: true }));
     const envoiRect = q(".omc-chat-envoyer").getBoundingClientRect();
     ok(Math.round(envoiRect.width) === 38, "envoi 38 px");
     ok(Math.abs(envoiRect.left + envoiRect.width / 2 - 371) < 3,

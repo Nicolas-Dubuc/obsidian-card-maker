@@ -367,6 +367,35 @@ ok(internals.declencheurLien("voir @syn", 9).requete === "syn",
   "declencheur @");
 ok(internals.declencheurLien("texte simple", 12) === null, "aucun declencheur");
 
+// @ icones, 30 dec. 2026 : jetons moteur, apercu, repli.
+const iconesRepli = internals.suggestionsIcones(null);
+ok(iconesRepli.length === 13, "13 icones moteur en repli");
+ok(iconesRepli.find((x) => x.titre === "Éclair").cible === "[icône éclair]",
+  "jeton eclair existant");
+ok(iconesRepli.find((x) => x.titre === "Social").cible === "[logo Social]",
+  "jeton logo existant");
+ok(iconesRepli.find((x) => x.titre === "Sablier").cible === "[icône Sablier]",
+  "jeton generique sablier");
+const iconesChargees = internals.suggestionsIcones({
+  icons: { "logo:Test": '<circle cx="50" cy="50" r="40"/>' },
+});
+ok(iconesChargees.length === 1 &&
+  iconesChargees[0].apercuHtml.includes("<svg"),
+  "apercu svg icone chargee");
+ok(internals.jetonIcone("employe", "Employé") === "[picto employé]",
+  "jeton employe existant");
+
+// Layout iPhone 30 dec. 2026 : reset hote et rangee grille.
+ok(stylesSource.includes("height: auto;") &&
+  stylesSource.includes("white-space: normal;"),
+  "reset bouton hote dans commun.css");
+ok(stylesSource.includes("grid-template-columns: auto minmax(0, 1fr) auto"),
+  "rangee grille comme Livres");
+ok(stylesSource.includes("min-height: 132px"), "rangee min-height 132");
+ok(mainSource.includes("assetsFolder") &&
+  mainSource.includes("non enregistrée"),
+  "creation icone gardee par ecriture");
+
 // Chargeur d'assets generique, faux vault et manifeste fixture
 // synthetiques, aucune vraie donnee. Les fonctions pures vivent
 // dans src/ui.js, publie avec le plugin.

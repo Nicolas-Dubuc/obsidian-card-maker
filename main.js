@@ -1543,6 +1543,16 @@ const ChatPartage = (() => {
  * options.onCreer(nom) -> Promise<cible ou null>, le plugin
  * cree la page vide et resout les doublons accents et casse,
  * ou rend la cible existante.
+ *
+ * Sources par declencheur, demande Nicolas 30 dec. 2026 :
+ * options.suggestionsPour(type) ou [[ et @ ont des sources
+ * differentes, par exemple cartes sur [[ et icones sur @.
+ * options.insertionPour(suggestion, declencheur) rend le texte
+ * exact a inserer, defaut wikilien [[cible]].
+ * options.onCreerPour(type, nom) et options.labelsPour(type)
+ * parametrent creation et libelles par declencheur.
+ * suggestion.apercuHtml, optionnel, est insere tel quel a
+ * gauche, le plugin le sanitise, apercu d'icone par exemple.
  * Copie vendoree, voir src/shared/VERSION.
  */
 const AutocompletePartage = (() => {
@@ -1646,8 +1656,11 @@ const AutocompletePartage = (() => {
       etat.suggestions = [];
       etat.message = "";
     }
-    function inserer(cible, d) {
-      let insertion = "[[" + cible + "]]";
+    function inserer(cible, d, suggestion) {
+      let insertion = options.insertionPour
+        ? String(options.insertionPour(suggestion || { cible }, d) || "")
+        : "[[" + cible + "]]";
+      if (!insertion) return;
       const apres = champ.value.slice(d.fin);
       if (!/^[\s.,;:!?)]/.test(apres)) insertion += " ";
       champ.value = champ.value.slice(0, d.debut) + insertion + apres;
@@ -1660,16 +1673,29 @@ const AutocompletePartage = (() => {
         champ.dispatchEvent(new win.Event("input", { bubbles: true }));
       }
     }
+    function labelsDe(d) {
+      return (options.labelsPour && d
+        ? options.labelsPour(d.type) : null) || labels;
+    }
+    function createurDe(d) {
+      if (options.onCreerPour) {
+        return (nom) => options.onCreerPour(d.type, nom);
+      }
+      return options.onCreer || null;
+    }
     async function creer(nom, d) {
       const propre = String(nom || "").replace(/\s+/g, " ").trim();
-      if (!propre || etat.creationEnCours || !options.onCreer) return;
+      const createur = createurDe(d);
+      if (!propre || etat.creationEnCours || !createur) return;
       etat.creationEnCours = true;
       try {
-        const cible = await options.onCreer(propre);
+        const cible = await createur(propre);
         etat.creationEnCours = false;
-        if (cible) inserer(cible, d);
-        else {
-          etat.message = labels.echecCreation ||
+        if (cible) {
+          inserer(typeof cible === "string" ? cible : cible.cible,
+            d, typeof cible === "string" ? null : cible);
+        } else {
+          etat.message = labelsDe(d).echecCreation ||
             "Création impossible.";
           rendre();
         }
@@ -1688,7 +1714,7 @@ const AutocompletePartage = (() => {
         if (d.requete.trim()) creer(d.requete, d);
         return;
       }
-      inserer(s.cible, d);
+      inserer(s.cible, d, s);
     }
     function rendre() {
       panneau.innerHTML = etat.suggestions.map((s, i) =>
@@ -1698,8 +1724,11 @@ const AutocompletePartage = (() => {
         (s.action ? " omc-autocomplete-action" : "") +
         (i === etat.actif ? " actif" : "") +
         '" data-index="' + i + '">' +
-        '<span class="omc-autocomplete-type">' + echapper(s.type) +
-        "</span>" +
+        (s.apercuHtml
+          ? '<span class="omc-autocomplete-apercu">' + s.apercuHtml +
+            "</span>"
+          : '<span class="omc-autocomplete-type">' + echapper(s.type) +
+            "</span>") +
         '<span class="omc-autocomplete-corps"><strong>' +
         echapper(s.titre) + "</strong>" +
         (s.detail ? "<small>" + echapper(s.detail) + "</small>" : "") +
@@ -1726,18 +1755,21 @@ const AutocompletePartage = (() => {
         champ.selectionStart);
       if (!etat.declencheur) { fermer(); return; }
       const requete = etat.declencheur.requete;
+      const source = options.suggestionsPour
+        ? options.suggestionsPour(etat.declencheur.type)
+        : (options.suggestions ? options.suggestions() : []);
       etat.suggestions = classerSuggestions(
-        options.suggestions ? options.suggestions() : [],
-        requete, { limite: options.limite });
-      if (options.onCreer && requete.trim()) {
+        source, requete, { limite: options.limite });
+      const labelsType = labelsDe(etat.declencheur);
+      if (createurDe(etat.declencheur) && requete.trim()) {
         const action = {
-          type: labels.typeNouveau || "Nouveau",
+          type: labelsType.typeNouveau || "Nouveau",
           action: "nouveau",
           cible: "",
-          titre: labels.creerAvecTexte
-            ? labels.creerAvecTexte(requete.trim())
+          titre: labelsType.creerAvecTexte
+            ? labelsType.creerAvecTexte(requete.trim())
             : "Créer « " + requete.trim() + " »",
-          detail: labels.detailNouveau || "",
+          detail: labelsType.detailNouveau || "",
         };
         if (etat.suggestions.length) etat.suggestions.push(action);
         else etat.suggestions.unshift(action);
@@ -2594,7 +2626,10 @@ function richParas(text) {
     var s = para
       .replace(/\[icône éclair\]/g, " \u0001E\u0001 ")
       .replace(/\[picto employé\]/g, " \u0001P\u0001 ")
-      .replace(/\[logo ([^\]]+)\]/g, " \u0001L:$1\u0001 ");
+      .replace(/\[logo ([^\]]+)\]/g, " \u0001L:$1\u0001 ")
+      // Jeton generique du @ icones, 30 dec. 2026 : [icône Nom]
+      // se rend comme un logo nomme, assets ou repli generique.
+      .replace(/\[icône ([^\]]+)\]/g, " \u0001L:$1\u0001 ");
     var toks = [];
     s.split(/\s+/).filter(Boolean).forEach(function (w) {
       if (w[0] === "\u0001" && w[w.length - 1] === "\u0001") {
@@ -5062,6 +5097,59 @@ function suggestionsLiens(cards, requete) {
     }));
 }
 
+// Icones du @, demande Nicolas 30 dec. 2026 : @ renvoie vers
+// des icones plutot que des cartes, [[ reste les cartes.
+// Source : les cles du bundle assets charge, sinon les cles du
+// moteur connues, repli generique. Insertion : les jetons que
+// le moteur lit deja dans le texte riche, [logo X],
+// [icône éclair], [picto employé], [icône Nom] pour le reste.
+const ICONES_MOTEUR = [
+  ["logo:Social", "Social"], ["logo:Environnemental", "Environnemental"],
+  ["logo:Gouvernance", "Gouvernance"], ["logo:Légal", "Légal"],
+  ["logo:Criminel", "Criminel"], ["logo:Performance", "Performance"],
+  ["eclair", "Éclair"], ["employe", "Employé"], ["sablier", "Sablier"],
+  ["passif:ap", "Passif AP"], ["passif:ep", "Passif EP"],
+  ["passif:activer", "Passif activer"], ["passif:bureau", "Passif bureau"],
+];
+function jetonIcone(cle, nom) {
+  if (cle === "eclair") return "[icône éclair]";
+  if (cle === "employe") return "[picto employé]";
+  if (cle && cle.indexOf("logo:") === 0) return "[logo " + cle.slice(5) + "]";
+  return "[icône " + nom + "]";
+}
+function nomIcone(cle) {
+  const connu = ICONES_MOTEUR.find(([k]) => k === cle);
+  if (connu) return connu[1];
+  if (cle && cle.indexOf("logo:") === 0) return cle.slice(5);
+  return String(cle || "").replace(/[:_-]+/g, " ");
+}
+function suggestionsIcones(assetsState) {
+  const chargees = (assetsState && assetsState.icons) || {};
+  const cles = Object.keys(chargees);
+  const liste = cles.length ? cles : ICONES_MOTEUR.map(([k]) => k);
+  return liste.map((cle, index) => {
+    const nom = nomIcone(cle);
+    const inner = chargees[cle];
+    return {
+      type: "Icône",
+      bonus: (liste.length - index) / 1000,
+      cible: jetonIcone(cle, nom),
+      titre: nom,
+      detail: jetonIcone(cle, nom) +
+        (inner ? "" : ", repli générique, assets non chargés"),
+      cle: AutocompletePartage.normaliserRecherche(nom + " " + cle),
+      apercuHtml: inner
+        ? '<svg viewBox="0 0 100 100" aria-hidden="true">' +
+          sanitizeSvg(inner) + "</svg>"
+        : "",
+    };
+  });
+}
+function slugIcone(nom) {
+  return AutocompletePartage.normaliserRecherche(nom)
+    .replace(/\s+/g, "-") || "icone";
+}
+
 // Declencheur autocomplete au curseur, module partage : dernier
 // [[ ou @ avant le curseur, le @ exige un blanc avant lui pour
 // ne pas declencher dans un courriel.
@@ -5448,6 +5536,7 @@ function createPlugin(CoreInput, obsidianInput) {
       this.surlignePath = null;
       this.brouillon = {}; // champs du formulaire, survit aux segments
       this.vueCartes = "liste"; // rangees par defaut, grille secondaire
+      this.animerVue = true; // entree de vue au premier affichage
       this.questionIndex = 0; // question pending affichee, une a la fois
       this.brouillonChat = {}; // reponses en cours, par carte et question
       this.derniereReponse = null; // pour l'annulation du bloc exact
@@ -5545,17 +5634,35 @@ function createPlugin(CoreInput, obsidianInput) {
 
     appliquerGeometrie() {
       // Planchers Dynamic Island du module partage : contenu des
-      // y68, marge de coin 18, mesures bornees.
+      // y68, marge de coin 18, mesures bornees. La vue Card Maker
+      // vit dans une feuille Obsidian, pas en plein ecran comme
+      // l'iframe explorateur : si la feuille commence deja sous
+      // le chrome natif, la reserve tombe au plancher de 12 px
+      // au lieu de s'additionner. Captures iPhone 30 dec. 2026 :
+      // mesure prise avant layout, hautVue a zero, reserve pleine
+      // ajoutee au vrai haut de feuille, grand vide et en-tetes
+      // coupes. On remesure donc apres chaque rendu, deux frames.
       const geo = ChromeNatifPartage.geometrieHaut({ telephone: true });
       const hautVue = this.contentEl.getBoundingClientRect().top;
-      const reserve = Math.max(0, Math.min(120,
-        geo.reserveContenu - hautVue));
+      const cible = geo.reserveContenu + 10;
+      const reserve = Math.max(12, Math.min(cible, cible - hautVue));
       this.contentEl.style.setProperty("--cm-reserve-haut", reserve + "px");
       this.contentEl.style.setProperty("--omc-reserve-haut",
-        (10 + reserve) + "px");
+        reserve + "px");
       this.contentEl.style.setProperty("--omc-marge-coin",
         geo.margeCoin + "px");
       return reserve;
+    }
+
+    appliquerGeometrieApresLayout() {
+      const win = this.contentEl.ownerDocument.defaultView;
+      if (!win || !win.requestAnimationFrame) {
+        this.appliquerGeometrie();
+        return;
+      }
+      win.requestAnimationFrame(() => {
+        win.requestAnimationFrame(() => this.appliquerGeometrie());
+      });
     }
 
     selectedCard() {
@@ -5601,7 +5708,9 @@ function createPlugin(CoreInput, obsidianInput) {
         this.observateurFaces = null;
       }
       root.innerHTML = "";
-      const shell = h("div", "cm-shell omc");
+      const shell = h("div", "cm-shell omc" +
+        (this.animerVue && !this.selectedPath ? " omc-vue-entre" : ""));
+      this.animerVue = false;
       shell.setAttribute("data-omc-palette", "cartes");
       root.appendChild(shell);
       if (this.loading) {
@@ -5626,6 +5735,7 @@ function createPlugin(CoreInput, obsidianInput) {
       if (this.pendingWrite) this.renderDiffConfirm(shell);
       if (this.conflict) this.renderConflict(shell);
       if (this.chromeInterface) this.chromeInterface.apply();
+      this.appliquerGeometrieApresLayout();
     }
 
     renderOnglet(shell) {
@@ -5715,6 +5825,7 @@ function createPlugin(CoreInput, obsidianInput) {
 
     changerOnglet(key) {
       this.scrollParOnglet[this.onglet] = this.contentEl.scrollTop;
+      if (key !== this.onglet) this.animerVue = true;
       this.onglet = key;
       this.panneauFiltres = false;
       if (this.chromeInterface) this.chromeInterface.show();
@@ -5911,6 +6022,11 @@ function createPlugin(CoreInput, obsidianInput) {
         onClick: () => this.ouvrirFiche(card.path, liste),
       });
       row.dataset.path = card.path;
+      if (position) {
+        const rang = parseInt(position, 10);
+        if (rang) row.style.setProperty("--omc-i",
+          String(Math.min(rang - 1, 12)));
+      }
       return row;
     }
 
@@ -6418,7 +6534,7 @@ function createPlugin(CoreInput, obsidianInput) {
 
       const raison = h("p", "cm-chat-raison",
         writeEnabled
-          ? "Entrée envoie, Maj+Entrée garde le saut de ligne. [[ lie une carte."
+          ? "Entrée envoie, Maj+Entrée garde le saut de ligne. [[ lie une carte, @ insère une icône."
           : "Écriture désactivée dans les réglages : l'envoi reste " +
             "désactivé, ta réponse est gardée en brouillon.");
       barre.appendChild(raison);
@@ -6442,12 +6558,8 @@ function createPlugin(CoreInput, obsidianInput) {
         if (shell) shell.classList.add("omc-clavier-natif");
       });
 
-      const autocomplete = AutocompletePartage.installerAutocomplete({
-        champ: barre.champ,
-        conteneur: barre,
-        suggestions: () => suggestionsCartes(this.cards),
-        limite: 4,
-      });
+      const autocomplete = this.installerAutocompleteCartesIcones(
+        barre.champ, barre);
       // Le handler Entrée du chat partage est installe avant
       // celui de l'autocomplete, qui ne peut donc pas passer
       // avant sur le champ lui-meme : capture sur la barre,
@@ -6464,6 +6576,100 @@ function createPlugin(CoreInput, obsidianInput) {
         choix.click();
       }, true);
       return barre;
+    }
+
+    // Autocomplete partage parametre par declencheur : [[ les
+    // cartes en wikilien, @ les icones en jeton moteur, creation
+    // d'icone sur le fly avec diff, jamais d'ecriture silencieuse.
+    installerAutocompleteCartesIcones(champ, conteneur) {
+      return AutocompletePartage.installerAutocomplete({
+        champ,
+        conteneur,
+        suggestionsPour: (type) => type === "@"
+          ? suggestionsIcones(this.plugin.assetsState)
+          : suggestionsCartes(this.cards),
+        insertionPour: (suggestion, declencheur) =>
+          declencheur.type === "@"
+            ? suggestion.cible
+            : "[[" + suggestion.cible + "]]",
+        onCreerPour: (type, nom) => type === "@"
+          ? this.creerIcone(nom)
+          : null,
+        labelsPour: (type) => type === "@"
+          ? {
+              typeNouveau: "Icône",
+              creerAvecTexte: (texte) =>
+                "Créer l'icône « " + texte + " »",
+              detailNouveau: "Entrée nommée au manifeste assets, " +
+                "repli générique visible tant qu'aucun SVG réel",
+              echecCreation: "Création d'icône impossible.",
+            }
+          : null,
+        limite: 6,
+      });
+    }
+
+    // Creation d'icone sur le fly : jeton insere tout de suite,
+    // enregistrement au manifeste seulement apres diff confirme
+    // et ecriture activee. SVG absent : entree nommee plus
+    // fichier placeholder generique visible, a remplacer.
+    async creerIcone(nom) {
+      const propre = String(nom || "").replace(/\s+/g, " ").trim();
+      if (!propre) return null;
+      const existante = suggestionsIcones(this.plugin.assetsState)
+        .find((s) => AutocompletePartage.normaliserRecherche(s.titre) ===
+          AutocompletePartage.normaliserRecherche(propre));
+      if (existante) return existante;
+      const jeton = "[icône " + propre + "]";
+      if (!this.plugin.settings.writeEnabled) {
+        new Notice("Icône « " + propre + " » insérée en jeton, " +
+          "non enregistrée : écriture désactivée dans les réglages.");
+        return { cible: jeton, titre: propre };
+      }
+      const folder = normalizeVaultPath(
+        this.plugin.settings.assetsFolder) || "Cartes/assets";
+      const manifestPath = folder + "/assets.json";
+      const file = this.app.vault.getAbstractFileByPath(manifestPath);
+      if (!file) {
+        new Notice("Manifeste assets introuvable, icône non enregistrée.");
+        return { cible: jeton, titre: propre };
+      }
+      const actuel = await this.app.vault.read(file);
+      let data;
+      try { data = JSON.parse(actuel); } catch (error) { data = null; }
+      if (!data || typeof data !== "object") {
+        new Notice("Manifeste assets illisible, icône non enregistrée.");
+        return { cible: jeton, titre: propre };
+      }
+      data.icons = data.icons || {};
+      const cle = "logo:" + propre;
+      const fichierIcone = "icons/" + slugIcone(propre) + ".svg";
+      data.icons[cle] = { file: fichierIcone, color: "#f07d1a" };
+      const nouveau = JSON.stringify(data, null, 2) + "\n";
+      const placeholder =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+        '<circle cx="50" cy="50" r="38" fill="none" ' +
+        'stroke="currentColor" stroke-width="7"/>' +
+        '<text x="50" y="63" text-anchor="middle" font-size="42" ' +
+        'font-weight="700" fill="currentColor">?</text></svg>\n';
+      this.pendingWrite = {
+        path: manifestPath,
+        baseHash: await sha256Hex(actuel),
+        baseContent: actuel,
+        newContent: nouveau,
+        label: "Créer l'icône « " + propre + " », repli générique",
+        approbation: false,
+        questions: [],
+        options: {
+          type: "icone",
+          extraFiles: [{
+            path: folder + "/" + fichierIcone,
+            content: placeholder,
+          }],
+        },
+      };
+      this.render();
+      return { cible: jeton, titre: propre };
     }
 
     async annulerDerniereReponse(card) {
@@ -6569,7 +6775,10 @@ function createPlugin(CoreInput, obsidianInput) {
       input.rows = rows || 4;
       input.dataset.field = field;
       input.addEventListener("input", () => { this.brouillon[field] = input.value; });
-      return input;
+      const wrap = h("span", "cm-champ-wrap");
+      wrap.appendChild(input);
+      this.installerAutocompleteCartesIcones(input, wrap);
+      return wrap;
     }
 
     // Chips de formulaire du module composants, choix unique ou
@@ -7028,6 +7237,19 @@ function createPlugin(CoreInput, obsidianInput) {
       }
       delete this.plugin.drafts[pending.path];
       this.pendingWrite = null;
+      if (pending.options && pending.options.type === "icone") {
+        for (const extra of pending.options.extraFiles || []) {
+          if (!this.app.vault.getAbstractFileByPath(extra.path) &&
+              this.app.vault.create) {
+            await this.app.vault.create(extra.path, extra.content);
+          }
+        }
+        await this.plugin.chargerAssets("icone");
+        new Notice("Icône enregistrée au manifeste, repli générique " +
+          "visible tant que le SVG réel n'est pas fourni.");
+        this.render();
+        return;
+      }
       this.editing = false;
       this.brouillon = {};
       new Notice("Écrit dans " + pending.path + ".");
@@ -7293,6 +7515,14 @@ function createPlugin(CoreInput, obsidianInput) {
 
     isCardPath(path) {
       const folder = String(this.settings.cardsFolder || "Cartes").replace(/^\/+|\/+$/g, "");
+      const assets = String(this.settings.assetsFolder || "Cartes/assets")
+        .replace(/^\/+|\/+$/g, "");
+      // Le README du bundle assets vit sous Cartes/assets et
+      // etait parse comme une carte : 133 sur iPhone contre 132
+      // cartes reelles, constate le 30 dec. 2026.
+      if (assets && (path === assets || path.startsWith(assets + "/"))) {
+        return false;
+      }
       return path === folder || path.startsWith(folder + "/");
     }
 
@@ -7304,6 +7534,7 @@ function createPlugin(CoreInput, obsidianInput) {
       for (const file of files) {
         const content = await this.app.vault.cachedRead(file);
         const card = parseCardContent(file.path, content);
+        if (!card.id) continue; // pas une carte, aucun id
         card.hash = await sha256Hex(content);
         cards.push(card);
       }
@@ -7692,6 +7923,8 @@ module.exports.internals = {
   retirerBlocExact,
   annulerReponseQuestion,
   suggestionsLiens,
+  suggestionsIcones,
+  jetonIcone,
   declencheurLien,
   trierCartes,
   agregations,
