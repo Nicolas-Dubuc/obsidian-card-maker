@@ -1146,7 +1146,11 @@ const ComposantsPartages = (() => {
  * - la barre monte au focus seulement, jamais pendant le
  *   geste tactile, en transition synchronisee avec le clavier
  *   iOS, anticipation de la hauteur apprise puis relachement
- *   du transform a mesure que le webview retrecit.
+ *   du transform a mesure que le webview retrecit. En DOM
+ *   direct, clavier.anticipation false : le retrecissement du
+ *   viewport porte deja la barre, aucun transform, sinon le
+ *   compte est double et la boite saute trop haut, video
+ *   iPhone 31 dec. 2026.
  *
  * Le contenu (destinations, placeholders, question, envoi)
  * arrive en options. Depend de composants.js charge avant
@@ -1225,8 +1229,11 @@ const ChatPartage = (() => {
    *   {ok, message, annulable} ou levee : brouillon conserve
    *   si ok est faux ou si ca leve, champ vide et statut si ok
    * - onAnnuler() pour le bouton Annuler du statut
-   * - clavier {hauteurApprise, onHauteurApprise(hauteur),
-   *   onFocus, onBlur} anticipation et apprentissage, le
+   * - clavier {anticipation, hauteurApprise,
+   *   onHauteurApprise(hauteur), onFocus, onBlur} anticipation
+   *   par defaut pour l'iframe, false en DOM direct ou le
+   *   viewport retreci porte deja la barre : aucun transform
+   *   ni apprentissage, onFocus et onBlur toujours appeles, le
    *   plugin transmet la geometrie par barre.surGeometrie(g)
    * - labels {envoyer, annuler}
    * Rend l'element, avec .champ, .envoyer, .statut(message,
@@ -1396,6 +1403,7 @@ const ChatPartage = (() => {
        l’utilisateur le 23 dec. 2026, remplacee des qu'une mesure
        reelle est apprise et persistee par le plugin. */
     const clavier = options.clavier || {};
+    const anticipation = clavier.anticipation !== false;
     const win = doc.defaultView ||
       (typeof window !== "undefined" ? window : null);
     let champActif = false;
@@ -1458,6 +1466,7 @@ const ChatPartage = (() => {
     }
     barre.surGeometrie = function (geometrie) {
       geometrieParent = geometrie;
+      if (!anticipation) return;
       const retreci = retrecissementActuel();
       if (enFermeture) {
         if (retreci <= 8) {
@@ -1480,32 +1489,38 @@ const ChatPartage = (() => {
     champ.addEventListener("focus", () => {
       champActif = true;
       enFermeture = false;
-      hauteurReference = Math.max(win ? win.innerHeight : 0,
-        geometrieParent && geometrieParent.iframeH
-          ? geometrieParent.iframeH : 0);
-      hauteurAmorce = hauteurApprise || 328;
-      placerBarre(Math.max(0, hauteurAmorce - reserveChat()), ".25s");
-      if (clavier.onFocus) clavier.onFocus();
-      if (win && win.setTimeout) {
-        if (minuteurApprentissage) win.clearTimeout(minuteurApprentissage);
-        minuteurApprentissage = win.setTimeout(apprendreClavier, 700);
+      if (anticipation) {
+        hauteurReference = Math.max(win ? win.innerHeight : 0,
+          geometrieParent && geometrieParent.iframeH
+            ? geometrieParent.iframeH : 0);
+        hauteurAmorce = hauteurApprise || 328;
+        placerBarre(Math.max(0, hauteurAmorce - reserveChat()), ".25s");
+        if (win && win.setTimeout) {
+          if (minuteurApprentissage) {
+            win.clearTimeout(minuteurApprentissage);
+          }
+          minuteurApprentissage = win.setTimeout(apprendreClavier, 700);
+        }
       }
+      if (clavier.onFocus) clavier.onFocus();
     });
     champ.addEventListener("blur", () => {
       champActif = false;
-      if (win && minuteurApprentissage) {
-        win.clearTimeout(minuteurApprentissage);
-        minuteurApprentissage = null;
-      }
-      enFermeture = retrecissementActuel() > 8;
-      placerBarre(enFermeture ? -hauteurAmorce : 0, ".25s");
-      if (enFermeture && win && win.setTimeout) {
-        win.setTimeout(() => {
-          if (enFermeture) {
-            enFermeture = false;
-            placerBarre(0, "0s");
-          }
-        }, 900);
+      if (anticipation) {
+        if (win && minuteurApprentissage) {
+          win.clearTimeout(minuteurApprentissage);
+          minuteurApprentissage = null;
+        }
+        enFermeture = retrecissementActuel() > 8;
+        placerBarre(enFermeture ? -hauteurAmorce : 0, ".25s");
+        if (enFermeture && win && win.setTimeout) {
+          win.setTimeout(() => {
+            if (enFermeture) {
+              enFermeture = false;
+              placerBarre(0, "0s");
+            }
+          }, 900);
+        }
       }
       if (clavier.onBlur) clavier.onBlur();
     });
@@ -5575,8 +5590,10 @@ function createPlugin(CoreInput, obsidianInput) {
       });
       if (win && this.registerDomEvent) {
         // Le webview retrecit quand le clavier iOS ouvre, vue
-        // directe sans iframe : transmettre la geometrie a la
-        // barre chat partagee pour relacher son anticipation.
+        // directe sans iframe : le retrecissement porte deja la
+        // pile basse au-dessus du clavier, le chat partage est
+        // en anticipation false et ne deplace rien. La
+        // geometrie reste transmise, sans effet de deplacement.
         this.registerDomEvent(win, "resize", () => {
           if (this.barreChat && this.barreChat.surGeometrie) {
             this.barreChat.surGeometrie({
@@ -5623,6 +5640,11 @@ function createPlugin(CoreInput, obsidianInput) {
         reserve + "px");
       this.contentEl.style.setProperty("--omc-marge-coin",
         geo.margeCoin + "px");
+      const shell = this.shellEl();
+      if (shell) {
+        shell.style.setProperty("--omc-reserve-haut", reserve + "px");
+        shell.style.setProperty("--cm-reserve-haut", reserve + "px");
+      }
       return reserve;
     }
 
@@ -5707,6 +5729,13 @@ function createPlugin(CoreInput, obsidianInput) {
         (this.animerVue && !this.selectedPath ? " omc-vue-entre" : ""));
       this.animerVue = false;
       shell.setAttribute("data-omc-palette", "cartes");
+      // Reserve du haut posee en inline sur le shell lui-meme,
+      // pas seulement sur contentEl : aucune valeur heritee ou
+      // par defaut ne la reduit, statut et X de fiche sous la
+      // Dynamic Island, en-tete des vues liste a y68, aucun
+      // controle essentiel en zone native, video 31 dec. 2026.
+      shell.style.setProperty("--omc-reserve-haut", "68px");
+      shell.style.setProperty("--cm-reserve-haut", "68px");
       root.appendChild(shell);
       if (this.loading) {
         shell.appendChild(h("div", "omc-vide", "Lecture des cartes"));
@@ -6658,10 +6687,11 @@ function createPlugin(CoreInput, obsidianInput) {
         disabled: !writeEnabled,
         labels: { envoyer: "Envoyer la réponse" },
         clavier: {
-          hauteurApprise: this.plugin.hauteurClavierApprise || 0,
-          onHauteurApprise: (hauteur) => {
-            this.plugin.hauteurClavierApprise = hauteur;
-          },
+          // DOM direct : le viewport retreci porte deja la pile
+          // basse au-dessus du clavier. Anticipation false,
+          // aucun transform, sinon double compte et boite de
+          // dialogue tout en haut, video iPhone 31 dec. 2026.
+          anticipation: false,
           onFocus: () => {
             const shell = this.contentEl.querySelector(".cm-shell");
             if (shell) shell.classList.add("omc-clavier-natif");
@@ -6881,37 +6911,29 @@ function createPlugin(CoreInput, obsidianInput) {
       this.render();
     }
 
-    // Barre d'actions au pouce : precedent, action principale,
-    // suivant, position. Action principale Enregistrer des que
-    // le brouillon differe de la carte, sinon Approuver, A
-    // reviser ou statut confirme desactive.
+    // Barre d'actions au pouce : precedent, Enregistrer
+    // seulement si le brouillon differe de la carte, suivant,
+    // position. Aucun bouton Approuver, demande 31 dec. 2026 :
+    // Nicolas clique le chip Statut Approuvee directement dans
+    // la carte, le brouillon differe alors et Enregistrer
+    // apparait, confirmation simple avec avertissement
+    // questions ouvertes si le statut passe a approuvee. Sans
+    // brouillon different, barre compacte precedent, position,
+    // suivant, aucun bouton d'action.
     renderBarreActions(card) {
       const position = this.positionFiche();
-      let action;
-      if (Object.keys(this.extraireEdits(card)).length > 0) {
-        action = { label: "Enregistrer", icone: "check",
-          classe: "cm-btn-enregistrer",
-          onClick: () => this.submitForm(card) };
-      } else if (card.statut === "a_reviser") {
-        action = { label: "Approuver", icone: "check",
-          classe: "cm-btn-approuver",
-          onClick: () => this.proposerStatut(card, "approuvee") };
-      } else if (card.statut === "approuvee") {
-        action = { label: "À réviser", icone: "revision",
-          classe: "cm-btn-a-reviser",
-          onClick: () => this.proposerStatut(card, "a_reviser") };
-      } else {
-        action = { label: STATUT_LABELS[card.statut] || "Statut",
-          icone: "check", disabled: true, onClick: () => {} };
-      }
+      const modifie = Object.keys(this.extraireEdits(card)).length > 0;
       return ComposantsPartages.barreActions({
         document, icone: iconePartagee,
+        classe: modifie ? "" : "cm-barre-compacte",
         precedent: {
           label: "Carte précédente",
           disabled: !position || position.index === 0,
           onClick: () => this.allerCarteRelative(-1),
         },
-        action,
+        action: modifie ? { label: "Enregistrer", icone: "check",
+          classe: "cm-btn-enregistrer",
+          onClick: () => this.submitForm(card) } : null,
         suivant: {
           label: "Carte suivante",
           disabled: !position || position.index >= position.total - 1,
@@ -6920,13 +6942,6 @@ function createPlugin(CoreInput, obsidianInput) {
         position: position
           ? (position.index + 1) + " sur " + position.total : null,
       });
-    }
-
-    proposerStatut(card, statut) {
-      const label = statut === "approuvee"
-        ? "Approbation de " + (card.nom || card.id || card.path)
-        : "Retour à réviser de " + (card.nom || card.id || card.path);
-      this.proposeWrite(card, { statut }, label, statut === "approuvee");
     }
 
     // -- Champs modifiables de la page unique, selon la forme
@@ -7255,8 +7270,9 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     // Confirmation simple, sans section diff, demande
-    // 31 dec. 2026 : il la voit dans GitHub. Depuis la file,
-    // approuver prend trois touchers, rangée, Approuver, Écrire.
+    // 31 dec. 2026 : il la voit dans GitHub. Approuver passe
+    // par le chip Statut Approuvee dans la carte, puis
+    // Enregistrer, puis Écrire, aucun bouton Approuver.
     proposeWrite(card, edits, label, approbation) {
       let newContent;
       try {
@@ -7321,7 +7337,7 @@ function createPlugin(CoreInput, obsidianInput) {
         this.pendingWrite = null;
         this.render();
       }));
-      const confirm = button("cm-btn-approuver", "Écrire", () => this.confirmWrite());
+      const confirm = button("cm-btn-ecrire", "Écrire", () => this.confirmWrite());
       confirm.disabled = !this.plugin.settings.writeEnabled;
       if (confirm.disabled) {
         confirm.title = "Écriture désactivée dans les réglages";
@@ -7459,7 +7475,7 @@ function createPlugin(CoreInput, obsidianInput) {
           new Notice("Sélectionnez puis copiez le brouillon manuellement.");
         }
       }));
-      actions.appendChild(button("cm-btn-approuver", "Recharger la carte", async () => {
+      actions.appendChild(button("cm-btn-ecrire", "Recharger la carte", async () => {
         this.conflict = null;
         this.editing = false;
         await this.reload(true);

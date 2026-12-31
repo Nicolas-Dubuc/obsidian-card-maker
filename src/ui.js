@@ -1677,8 +1677,10 @@ function createPlugin(CoreInput, obsidianInput) {
       });
       if (win && this.registerDomEvent) {
         // Le webview retrecit quand le clavier iOS ouvre, vue
-        // directe sans iframe : transmettre la geometrie a la
-        // barre chat partagee pour relacher son anticipation.
+        // directe sans iframe : le retrecissement porte deja la
+        // pile basse au-dessus du clavier, le chat partage est
+        // en anticipation false et ne deplace rien. La
+        // geometrie reste transmise, sans effet de deplacement.
         this.registerDomEvent(win, "resize", () => {
           if (this.barreChat && this.barreChat.surGeometrie) {
             this.barreChat.surGeometrie({
@@ -1725,6 +1727,11 @@ function createPlugin(CoreInput, obsidianInput) {
         reserve + "px");
       this.contentEl.style.setProperty("--omc-marge-coin",
         geo.margeCoin + "px");
+      const shell = this.shellEl();
+      if (shell) {
+        shell.style.setProperty("--omc-reserve-haut", reserve + "px");
+        shell.style.setProperty("--cm-reserve-haut", reserve + "px");
+      }
       return reserve;
     }
 
@@ -1809,6 +1816,13 @@ function createPlugin(CoreInput, obsidianInput) {
         (this.animerVue && !this.selectedPath ? " omc-vue-entre" : ""));
       this.animerVue = false;
       shell.setAttribute("data-omc-palette", "cartes");
+      // Reserve du haut posee en inline sur le shell lui-meme,
+      // pas seulement sur contentEl : aucune valeur heritee ou
+      // par defaut ne la reduit, statut et X de fiche sous la
+      // Dynamic Island, en-tete des vues liste a y68, aucun
+      // controle essentiel en zone native, video 31 dec. 2026.
+      shell.style.setProperty("--omc-reserve-haut", "68px");
+      shell.style.setProperty("--cm-reserve-haut", "68px");
       root.appendChild(shell);
       if (this.loading) {
         shell.appendChild(h("div", "omc-vide", "Lecture des cartes"));
@@ -2760,10 +2774,11 @@ function createPlugin(CoreInput, obsidianInput) {
         disabled: !writeEnabled,
         labels: { envoyer: "Envoyer la réponse" },
         clavier: {
-          hauteurApprise: this.plugin.hauteurClavierApprise || 0,
-          onHauteurApprise: (hauteur) => {
-            this.plugin.hauteurClavierApprise = hauteur;
-          },
+          // DOM direct : le viewport retreci porte deja la pile
+          // basse au-dessus du clavier. Anticipation false,
+          // aucun transform, sinon double compte et boite de
+          // dialogue tout en haut, video iPhone 31 dec. 2026.
+          anticipation: false,
           onFocus: () => {
             const shell = this.contentEl.querySelector(".cm-shell");
             if (shell) shell.classList.add("omc-clavier-natif");
@@ -2983,37 +2998,29 @@ function createPlugin(CoreInput, obsidianInput) {
       this.render();
     }
 
-    // Barre d'actions au pouce : precedent, action principale,
-    // suivant, position. Action principale Enregistrer des que
-    // le brouillon differe de la carte, sinon Approuver, A
-    // reviser ou statut confirme desactive.
+    // Barre d'actions au pouce : precedent, Enregistrer
+    // seulement si le brouillon differe de la carte, suivant,
+    // position. Aucun bouton Approuver, demande 31 dec. 2026 :
+    // Nicolas clique le chip Statut Approuvee directement dans
+    // la carte, le brouillon differe alors et Enregistrer
+    // apparait, confirmation simple avec avertissement
+    // questions ouvertes si le statut passe a approuvee. Sans
+    // brouillon different, barre compacte precedent, position,
+    // suivant, aucun bouton d'action.
     renderBarreActions(card) {
       const position = this.positionFiche();
-      let action;
-      if (Object.keys(this.extraireEdits(card)).length > 0) {
-        action = { label: "Enregistrer", icone: "check",
-          classe: "cm-btn-enregistrer",
-          onClick: () => this.submitForm(card) };
-      } else if (card.statut === "a_reviser") {
-        action = { label: "Approuver", icone: "check",
-          classe: "cm-btn-approuver",
-          onClick: () => this.proposerStatut(card, "approuvee") };
-      } else if (card.statut === "approuvee") {
-        action = { label: "À réviser", icone: "revision",
-          classe: "cm-btn-a-reviser",
-          onClick: () => this.proposerStatut(card, "a_reviser") };
-      } else {
-        action = { label: STATUT_LABELS[card.statut] || "Statut",
-          icone: "check", disabled: true, onClick: () => {} };
-      }
+      const modifie = Object.keys(this.extraireEdits(card)).length > 0;
       return ComposantsPartages.barreActions({
         document, icone: iconePartagee,
+        classe: modifie ? "" : "cm-barre-compacte",
         precedent: {
           label: "Carte précédente",
           disabled: !position || position.index === 0,
           onClick: () => this.allerCarteRelative(-1),
         },
-        action,
+        action: modifie ? { label: "Enregistrer", icone: "check",
+          classe: "cm-btn-enregistrer",
+          onClick: () => this.submitForm(card) } : null,
         suivant: {
           label: "Carte suivante",
           disabled: !position || position.index >= position.total - 1,
@@ -3022,13 +3029,6 @@ function createPlugin(CoreInput, obsidianInput) {
         position: position
           ? (position.index + 1) + " sur " + position.total : null,
       });
-    }
-
-    proposerStatut(card, statut) {
-      const label = statut === "approuvee"
-        ? "Approbation de " + (card.nom || card.id || card.path)
-        : "Retour à réviser de " + (card.nom || card.id || card.path);
-      this.proposeWrite(card, { statut }, label, statut === "approuvee");
     }
 
     // -- Champs modifiables de la page unique, selon la forme
@@ -3357,8 +3357,9 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     // Confirmation simple, sans section diff, demande
-    // 31 dec. 2026 : il la voit dans GitHub. Depuis la file,
-    // approuver prend trois touchers, rangée, Approuver, Écrire.
+    // 31 dec. 2026 : il la voit dans GitHub. Approuver passe
+    // par le chip Statut Approuvee dans la carte, puis
+    // Enregistrer, puis Écrire, aucun bouton Approuver.
     proposeWrite(card, edits, label, approbation) {
       let newContent;
       try {
@@ -3423,7 +3424,7 @@ function createPlugin(CoreInput, obsidianInput) {
         this.pendingWrite = null;
         this.render();
       }));
-      const confirm = button("cm-btn-approuver", "Écrire", () => this.confirmWrite());
+      const confirm = button("cm-btn-ecrire", "Écrire", () => this.confirmWrite());
       confirm.disabled = !this.plugin.settings.writeEnabled;
       if (confirm.disabled) {
         confirm.title = "Écriture désactivée dans les réglages";
@@ -3561,7 +3562,7 @@ function createPlugin(CoreInput, obsidianInput) {
           new Notice("Sélectionnez puis copiez le brouillon manuellement.");
         }
       }));
-      actions.appendChild(button("cm-btn-approuver", "Recharger la carte", async () => {
+      actions.appendChild(button("cm-btn-ecrire", "Recharger la carte", async () => {
         this.conflict = null;
         this.editing = false;
         await this.reload(true);

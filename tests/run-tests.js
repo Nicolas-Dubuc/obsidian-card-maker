@@ -111,6 +111,20 @@ ok(stylesSource.includes("position: fixed;") &&
 ok(!stylesSource.includes("text-align: inherit") &&
   !stylesSource.includes("justify-content: inherit"),
   "reset hote sans alignement inherit, boutons centres");
+// 0.5.4 : aucun bouton Approuver, statut par chip dans la
+// carte, chat sans anticipation en DOM direct, reserve du
+// haut inline sur le shell.
+ok(!mainSource.includes('"Approuver"') &&
+  !mainSource.includes("proposerStatut") &&
+  mainSource.includes("cm-barre-compacte"),
+  "aucun bouton Approuver, barre compacte sans brouillon");
+ok(mainSource.includes("anticipation: false") &&
+  mainSource.includes("clavier.anticipation !== false"),
+  "chat anticipation false en DOM direct, defaut iframe garde");
+ok(mainSource.includes('shell.style.setProperty("--omc-reserve-haut", "68px")'),
+  "reserve 68 inline sur le shell au rendu");
+ok(stylesSource.includes(".cm-barre-compacte .omc-position"),
+  "position centree barre compacte");
 ok(stylesSource.includes(".omc-chat-envoyer"), "chat send styles partages");
 ok(stylesSource.includes(".omc-clavier-natif") &&
   stylesSource.includes("width: 38px"),

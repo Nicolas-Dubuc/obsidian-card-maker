@@ -1243,19 +1243,23 @@ body.is-phone:not(.has-native-chrome).card-maker-actif .mobile-navbar {
   font-size: 13.5px;
   line-height: 1.45;
 }
-/* Actions metier dans la barre partagee. */
-.cm-btn-approuver {
+/* Barre compacte sans brouillon different : precedent,
+   position au centre, suivant, aucun bouton d'action, le
+   statut se clique par son chip dans la carte. */
+.cm-barre-compacte .omc-position {
+  order: 1;
+  flex: 1 1 auto;
+  padding-right: 0;
+  text-align: center;
+}
+.cm-barre-compacte .omc-btn-nav:last-of-type { order: 2; }
+/* Bouton Ecrire de la confirmation. */
+.cm-btn-ecrire {
   background: var(--cm-vert-profond);
   border: 1px solid var(--cm-vert);
   color: #fff;
 }
-.cm-btn-approuver:active { background: var(--cm-vert-profond); }
-.cm-btn-a-reviser {
-  background: var(--cm-orange);
-  border: 1px solid var(--cm-orange-vif);
-  color: #fff;
-}
-.cm-btn-a-reviser:active { background: var(--cm-orange); }
+.cm-btn-ecrire:active { background: var(--cm-vert-profond); }
 .cm-btn-enregistrer {
   background: var(--cm-orange-doux);
   border: 1px solid var(--cm-orange-vif);

@@ -96,7 +96,8 @@ async function main() {
     ["fiche-face-pleine", "?vue=fiche-face-pleine"],
     ["fiche-question-chat", "?vue=fiche-question-chat"],
     ["confirmation", "?vue=confirmation"],
-    ["chat-clavier", "?vue=chat-clavier"],
+    ["fiche-enregistrer", "?vue=fiche-enregistrer"],
+    ["fiche-chat-clavier", "?vue=fiche-chat-clavier"],
   ];
   const chrome = findChrome();
   const port = 9400 + Math.floor(Math.random() * 400);

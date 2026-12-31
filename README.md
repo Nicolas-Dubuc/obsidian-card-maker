@@ -154,11 +154,12 @@ the dock and utility row, scrolling hides them, and the card page removes
 the dock entirely.
 
 Approval is only possible from the full card page, never from the
-grid. From the queue it takes three taps: the row, Approuver, then
-Écrire in the confirmation dialog, which names the file and any open
-questions. Approving writes `statut: approuvee`, sending back
-writes `statut: a_reviser`, and the queue advances to the next card in
-the same session with counters recomputed.
+grid, and there is no Approuver button: tap the Approuvée status chip
+directly in the card, then Enregistrer in the thumb bar, then Écrire
+in the confirmation dialog, which names the file and any open
+questions. Approving writes `statut: approuvee`, sending back through
+the À réviser chip writes `statut: a_reviser`, and the queue advances
+to the next card in the same session with counters recomputed.
 
 Editing lives on the same page as the face: the hero shows the face
 beside the name, id, set, shape, age and action points or cost, the
@@ -166,8 +167,9 @@ editable fields sit below, and the face updates live as you type or
 toggle, without losing focus or scroll. There is no touch zone on the
 face at all. The form only shows fields relevant to the card shape,
 and irrelevant fields are never touched. As soon as the draft differs
-from the card, the main thumb action becomes Enregistrer, otherwise
-it is Approuver, À réviser or the confirmed status. Remaining
+from the card, Enregistrer appears in the thumb bar between previous
+and next; with no draft difference the bar stays compact, previous,
+position, next, with no action button at all. Remaining
 questions are listed under the fields, tapping one puts it in the
 chat, and answering through the chat closes that question and records
 the answer with explicit attribution, existing attributions never

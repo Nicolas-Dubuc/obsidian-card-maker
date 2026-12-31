@@ -129,7 +129,8 @@
     cliquerTexte(".omc-btn-filtres", "Filtres");
   }
   if (["fiche", "fiche-face-pleine", "fiche-question-chat",
-       "confirmation", "chat-clavier"].includes(scenario)) {
+       "confirmation", "fiche-enregistrer",
+       "fiche-chat-clavier", "chat-clavier"].includes(scenario)) {
     // Fiche simple : premiere carte En cours, sans question.
     // Autres scenarios : carte a deux questions pending, la
     // page unique montre hero, champs, questions et chat sur
@@ -163,10 +164,29 @@
         scrollFiche.scrollTop = Math.max(0, questions.offsetTop - 90);
       }
     }
-    if (scenario === "chat-clavier") {
-      // Webview retreci par le clavier iOS mesure, 328 px, et X
-      // natif rond au-dessus du clavier, comme sur la capture de
-      // Nicolas : simulation de la geometrie, pas du doigt.
+    if (scenario === "fiche-enregistrer") {
+      // Statut clique dans la carte : chip Approuvee, le
+      // brouillon differe, Enregistrer apparait dans la barre.
+      const chip = Array.from(document.querySelectorAll(
+        '[data-field="statut"] .omc-chip'))
+        .find((c) => c.dataset.valeur === "approuvee");
+      if (chip) chip.click();
+      await attendre(30);
+    }
+    if (scenario === "fiche-chat-clavier" ||
+        scenario === "chat-clavier") {
+      // Sequence de la video du 31 dec. 2026 : toucher le chat
+      // d'abord, focus pose, puis le webview retrecit de 328 px
+      // et le X natif rond parait au-dessus du clavier. Sans
+      // anticipation, la boite reste juste au-dessus du
+      // clavier, elle ne saute plus tout en haut.
+      const champFocus = document.querySelector(".omc-chat-champ");
+      if (champFocus) {
+        champFocus.value = "Oui, simultanée pour tout le monde.";
+        champFocus.dispatchEvent(new Event("input", { bubbles: true }));
+        champFocus.focus();
+      }
+      await attendre(30);
       const fiche = document.querySelector(".omc-fiche");
       fiche.style.bottom = "328px";
       const clavier = document.createElement("div");
@@ -182,8 +202,6 @@
         "color:#fff;display:flex;align-items:center;justify-content:center;" +
         "font-size:22px;z-index:70";
       document.body.appendChild(xNatif);
-      const champ = document.querySelector(".omc-chat-champ");
-      if (champ) champ.focus();
       const barreChat = document.querySelector(".omc-chat");
       if (barreChat && barreChat.surGeometrie) {
         barreChat.surGeometrie({ iframeH: 546, iframeTop: 0,
@@ -191,7 +209,12 @@
       }
     }
     if (scenario === "confirmation") {
-      cliquerTexte(".cm-btn-approuver", "Approuver");
+      const chip = Array.from(document.querySelectorAll(
+        '[data-field="statut"] .omc-chip'))
+        .find((c) => c.dataset.valeur === "approuvee");
+      if (chip) chip.click();
+      await attendre(30);
+      cliquerTexte(".cm-btn-enregistrer", "Enregistrer");
     }
   }
   await attendre(120);
@@ -307,6 +330,28 @@
     ok(!q(".omc-chat"), "sans question, pas de chat");
     ok(q(".omc-position").textContent === "1 sur 6", "position fiche 1 sur 6");
     ok(q(".omc-btn-nav").disabled, "precedente bornee au debut");
+    // Reserve du haut inline sur le shell : centre du X de
+    // fiche a y62 ou plus bas, statut lisible sous l'ilot.
+    ok(q(".cm-shell").style.getPropertyValue("--omc-reserve-haut") === "68px",
+      "reserve 68 inline sur le shell");
+    const xRect = q(".omc-fiche-x").getBoundingClientRect();
+    const statutRect = q(".cm-fiche-statut").getBoundingClientRect();
+    ok(xRect.top + xRect.height / 2 >= 62,
+      "centre X fiche a y" +
+      Math.round(xRect.top + xRect.height / 2) + ", 62 ou plus bas");
+    ok(statutRect.top >= 60,
+      "statut fiche sous l'ilot, haut a y" + Math.round(statutRect.top));
+    // Aucun bouton Approuver : barre compacte precedent,
+    // position, suivant, aucun bouton d'action.
+    ok(!q(".omc-barre-actions .omc-btn-action") &&
+      !q(".cm-bas-fiche").textContent.includes("Approuver"),
+      "aucun bouton Approuver dans la barre");
+    ok(Boolean(q(".cm-barre-compacte")), "barre compacte sans brouillon");
+    const navsRect = qa(".omc-btn-nav").map((b) => b.getBoundingClientRect());
+    const positionRect = q(".omc-position").getBoundingClientRect();
+    ok(navsRect[0].right <= positionRect.left + 1 &&
+      positionRect.right <= navsRect[1].left + 1,
+      "barre compacte precedent, position, suivant");
     const heroRect = q(".cm-hero-face").getBoundingClientRect();
     const nomRect = q(".cm-hero-nom").getBoundingClientRect();
     ok(nomRect.left > heroRect.right - 1, "hero nom a droite de la face");
@@ -412,11 +457,21 @@
     champTexte.value = texteOriginal;
     champTexte.dispatchEvent(new Event("input", { bubbles: true }));
     await attendre(30);
-    ok(Boolean(q(".cm-btn-approuver")) && !q(".cm-btn-enregistrer"),
-      "action Approuver quand brouillon egal carte");
+    ok(!q(".cm-btn-enregistrer") &&
+      !q(".omc-barre-actions .omc-btn-action"),
+      "brouillon egal carte, aucun bouton d'action");
 
-    // Approbation en 3 touchers, confirmation simple sans diff.
-    cliquerTexte(".cm-btn-approuver", "Approuver"); touchers++;
+    // Approbation par le chip Statut Approuvee dans la carte :
+    // le brouillon differe, Enregistrer apparait, confirmation
+    // simple sans diff.
+    qa('[data-field="statut"] .omc-chip')
+      .find((c) => c.dataset.valeur === "approuvee").click();
+    touchers++;
+    await attendre(30);
+    ok(Boolean(q(".cm-btn-enregistrer")) &&
+      !q(".cm-bas-fiche").textContent.includes("Approuver"),
+      "chip Approuvee donne Enregistrer, pas Approuver");
+    q(".cm-btn-enregistrer").click(); touchers++;
     await attendre(30);
     ok(Boolean(q(".cm-dialog-confirmation")), "confirmation affichee");
     ok(!q(".cm-diff"), "aucune section diff");
@@ -430,9 +485,24 @@
     boutonCentre(boutonEcrire,
       boutonEcrire.querySelector(".omc-btn-label"), "bouton dialogue");
     touchers++;
-    ok(touchers === 3, "approbation 3 touchers max");
+    ok(touchers === 4,
+      "approbation rangee, chip, Enregistrer, Ecrire");
     cliquerTexte(".cm-dialog-actions .omc-btn", "Annuler");
     await attendre(20);
+    qa('[data-field="statut"] .omc-chip')
+      .find((c) => c.dataset.valeur === "a_reviser").click();
+    await attendre(30);
+    // Nom et texte modifies restent apres Annuler, comme dans
+    // la vraie fiche : les remettre aussi avant de juger.
+    const nomRestaure = q('[data-field="nom"]');
+    nomRestaure.value = nomOriginal;
+    nomRestaure.dispatchEvent(new Event("input", { bubbles: true }));
+    const texteRestaure = q('[data-field="texte"]');
+    texteRestaure.value = texteOriginal;
+    texteRestaure.dispatchEvent(new Event("input", { bubbles: true }));
+    await attendre(30);
+    ok(!q(".cm-btn-enregistrer"),
+      "chip et champs revenus, Enregistrer retire");
 
     // Suivante, precedente, retour liste scroll preserve.
     // Etat par fiche : agrandir, changer de carte, miniature.
@@ -703,8 +773,9 @@
     qa('[data-field="age"] .omc-chip')
       .find((c) => c.dataset.valeur === "4").click();
     await attendre(30);
-    ok(Boolean(q(".cm-btn-approuver")),
-      "chip revenu a l'origine donne Approuver");
+    ok(!q(".cm-btn-enregistrer") &&
+      !q(".omc-barre-actions .omc-btn-action"),
+      "chip revenu a l'origine, barre compacte");
     q(".omc-fiche-scroll").scrollTop = 0;
 
     // Chat : envoi desactive ecriture off, raison ecrite,
@@ -744,6 +815,43 @@
     ok(Math.round(envoiRect.width) === 38, "envoi 38 px");
     ok(Math.abs(envoiRect.left + envoiRect.width / 2 - 371) < 3,
       "envoi centre x371, au-dessus du X natif");
+
+    // Sequence video 31 dec. 2026 : focus chat, puis viewport
+    // retreci de 328 px. Sans anticipation, aucun transform,
+    // bas du chat juste au-dessus du clavier simule, jamais
+    // dans le tiers haut, envoi au-dessus du X natif simule.
+    champChat.focus();
+    await attendre(30);
+    ok(!q(".omc-chat").style.transform,
+      "focus chat aucun transform, anticipation false");
+    ok(q(".cm-shell").classList.contains("omc-clavier-natif"),
+      "composition X natif posee au focus");
+    q(".omc-fiche").style.bottom = "328px";
+    if (view.barreChat && view.barreChat.surGeometrie) {
+      view.barreChat.surGeometrie({ iframeH: 546, iframeTop: 0,
+        basVisible: 546 });
+    }
+    await attendre(30);
+    const chatClavierRect = q(".omc-chat").getBoundingClientRect();
+    ok(!q(".omc-chat").style.transform,
+      "viewport retreci, toujours aucun transform");
+    ok(Math.abs(chatClavierRect.bottom - (874 - 328 - 18)) <= 2,
+      "bas du chat juste au-dessus du clavier, vu y" +
+      Math.round(chatClavierRect.bottom));
+    ok(chatClavierRect.top > 874 / 3,
+      "chat jamais dans le tiers haut, haut a y" +
+      Math.round(chatClavierRect.top));
+    const envoiClavierRect = q(".omc-chat-envoyer").getBoundingClientRect();
+    ok(Math.abs(envoiClavierRect.left + envoiClavierRect.width / 2 - 371) < 3 &&
+      envoiClavierRect.bottom <= 495 + 45,
+      "envoi centre x371 au-dessus du X natif simule, bas a y" +
+      Math.round(envoiClavierRect.bottom));
+    champChat.blur();
+    await attendre(30);
+    ok(!q(".omc-chat").style.transform,
+      "blur aucun transform");
+    q(".omc-fiche").style.bottom = "";
+    await attendre(30);
 
     // Ecriture activee : envoi, confirmation sans diff, ecrire,
     // chat sur la nouvelle plus recente, annulation exacte.
@@ -789,8 +897,14 @@
     view.render();
     await attendre(30);
 
-    // Confirmation d'approbation avec questions listees, sans diff.
-    cliquerTexte(".cm-btn-approuver", "Approuver");
+    // Confirmation d'approbation avec questions listees, sans
+    // diff, par chip Approuvee puis Enregistrer.
+    qa('[data-field="statut"] .omc-chip')
+      .find((c) => c.dataset.valeur === "approuvee").click();
+    await attendre(30);
+    ok(Boolean(q(".cm-btn-enregistrer")),
+      "chip Approuvee questions donne Enregistrer");
+    q(".cm-btn-enregistrer").click();
     await attendre(30);
     ok(document.body.textContent.includes("questions ouvertes comprises"),
       "confirmation questions a l'approbation");
@@ -799,6 +913,11 @@
     ok(!q(".cm-diff"), "confirmation approbation sans diff");
     cliquerTexte(".cm-dialog-actions .omc-btn", "Annuler");
     await attendre(20);
+    qa('[data-field="statut"] .omc-chip')
+      .find((c) => c.dataset.valeur === "a_reviser").click();
+    await attendre(30);
+    ok(!q(".cm-btn-enregistrer"),
+      "statut restaure, barre compacte finale");
     q(".omc-fiche-x").click();
     await attendre(20);
     ok(document.documentElement.scrollWidth <= 402,
