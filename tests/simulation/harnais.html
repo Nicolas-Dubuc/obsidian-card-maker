@@ -12,6 +12,18 @@
   button { height: 40px; padding: 4px 12px; white-space: nowrap;
     display: inline-flex; align-items: center; justify-content: center;
     font-size: 14px; }
+  /* Structure feuille Obsidian emulee, 31 dec. 2026 : en-tete
+     de 106 px au-dessus de la vue, ancetres en overflow hidden
+     comme l'hote. Sans overflow visible du commun sur toute
+     la chaine, l'iframe remontee par decalage negatif est
+     rognee en haut, bande grise, tete de fiche et X absents,
+     capture iPhone de Nicolas. */
+  .workspace-leaf { overflow: hidden; }
+  .workspace-leaf-content { overflow: hidden; height: 100%; }
+  .view-header { height: 106px; position: relative; z-index: 5;
+    background: transparent; }
+  .view-content { overflow: hidden; position: relative;
+    height: calc(100% - 106px); }
 </style>
 <link rel="stylesheet" href="../../styles.css">
 <style>
@@ -19,14 +31,14 @@
   body { width: 402px; height: 874px; overflow: hidden;
     font-family: -apple-system, system-ui, sans-serif; }
   .workspace-leaf { width: 402px; height: 874px; }
-  #vue { width: 402px; height: 874px; position: relative; }
+  #vue { width: 402px; height: 100%; position: relative; }
   #resultats { position: fixed; left: 0; top: 0; z-index: 99;
     background: #111; color: #8fd6a4; font: 11px monospace;
     white-space: pre-wrap; max-width: 402px; display: none; }
 </style>
 </head>
 <body>
-<div class="workspace-leaf"><div id="vue"></div></div>
+<div class="workspace-leaf"><div class="workspace-leaf-content"><div class="view-header"></div><div class="view-content"><div id="vue"></div></div></div></div>
 <pre id="resultats"></pre>
 <script>
   window.addEventListener("error", (e) => {
@@ -606,8 +618,37 @@
     ok(!q(".cm-hero").classList.contains("cm-hero-face-pleine"),
       "retour carte precedente en miniature");
     view.scrollParOnglet["en-cours"] = 150;
+    // Rognage haut, 31 dec. 2026 : chaine parent en overflow
+    // visible, iframe jusqu'en haut de l'ecran, X visible et
+    // cliquable dans la zone haute, aucune bande de 220 px.
+    const chaineHote = [".workspace-leaf", ".workspace-leaf-content",
+      ".view-content", "#vue"].map((s) => document.querySelector(s));
+    ok(chaineHote.every((el) =>
+        getComputedStyle(el).overflow === "visible"),
+      "overflow visible chaine feuille contenu vue");
+    ok(document.getElementById("vue").classList.contains("omc") &&
+      document.getElementById("vue")
+        .getAttribute("data-omc-palette") === "cartes",
+      "omc et palette cartes sur le conteneur parent");
+    const cadreRect = hote.iframe.getBoundingClientRect();
+    ok(Math.abs(cadreRect.top) <= 1 && cadreRect.height >= 873,
+      "iframe jusqu'en haut, top " + Math.round(cadreRect.top) +
+      " hauteur " + Math.round(cadreRect.height));
+    const xFinal = q(".omc-fiche-x").getBoundingClientRect();
+    const xEcranX = cadreRect.left + xFinal.left + xFinal.width / 2;
+    const xEcranY = cadreRect.top + xFinal.top + xFinal.height / 2;
+    ok(xEcranY >= 62 && xEcranY <= 130,
+      "centre X ecran a y" + Math.round(xEcranY) + ", zone haute");
+    ok(document.elementFromPoint(xEcranX, xEcranY) === hote.iframe,
+      "X cliquable, iframe au point du X");
+    const statutEcran = cadreRect.top +
+      q(".cm-fiche-statut").getBoundingClientRect().top;
+    ok(statutEcran >= 60 && statutEcran <= 120,
+      "tete de fiche visible des y" + Math.round(statutEcran) +
+      ", aucune bande de 220 px");
     q(".omc-fiche-x").click();
     await attendre(20);
+    ok(!q(".omc-fiche"), "toucher X ferme la fiche");
     ok(!q(".omc-fiche") && q(".omc-dock"), "retour liste, dock revenu");
     ok(Math.abs(q(".cm-shell").scrollTop - 150) <= 2,
       "scroll liste restaure au retour, vu " + q(".cm-shell").scrollTop);
@@ -999,8 +1040,37 @@
     await attendre(30);
     ok(!q(".cm-btn-enregistrer"),
       "statut restaure, barre compacte finale");
+    // Rognage haut, 31 dec. 2026 : chaine parent en overflow
+    // visible, iframe jusqu'en haut de l'ecran, X visible et
+    // cliquable dans la zone haute, aucune bande de 220 px.
+    const chaineHoteFinale = [".workspace-leaf", ".workspace-leaf-content",
+      ".view-content", "#vue"].map((s) => document.querySelector(s));
+    ok(chaineHoteFinale.every((el) =>
+        getComputedStyle(el).overflow === "visible"),
+      "overflow visible chaine feuille contenu vue");
+    ok(document.getElementById("vue").classList.contains("omc") &&
+      document.getElementById("vue")
+        .getAttribute("data-omc-palette") === "cartes",
+      "omc et palette cartes sur le conteneur parent");
+    const cadreRectFinal = hote.iframe.getBoundingClientRect();
+    ok(Math.abs(cadreRectFinal.top) <= 1 && cadreRectFinal.height >= 873,
+      "iframe jusqu'en haut, top " + Math.round(cadreRectFinal.top) +
+      " hauteur " + Math.round(cadreRectFinal.height));
+    const xFerme = q(".omc-fiche-x").getBoundingClientRect();
+    const xFermeX = cadreRectFinal.left + xFerme.left + xFerme.width / 2;
+    const xFermeY = cadreRectFinal.top + xFerme.top + xFerme.height / 2;
+    ok(xFermeY >= 62 && xFermeY <= 130,
+      "centre X ecran a y" + Math.round(xFermeY) + ", zone haute");
+    ok(document.elementFromPoint(xFermeX, xFermeY) === hote.iframe,
+      "X cliquable, iframe au point du X");
+    const statutFerme = cadreRectFinal.top +
+      q(".cm-fiche-statut").getBoundingClientRect().top;
+    ok(statutFerme >= 60 && statutFerme <= 120,
+      "tete de fiche visible des y" + Math.round(statutFerme) +
+      ", aucune bande de 220 px");
     q(".omc-fiche-x").click();
     await attendre(20);
+    ok(!q(".omc-fiche"), "toucher X ferme la fiche");
     ok(doc.documentElement.scrollWidth <= 402,
       "aucun debordement horizontal final");
     const fonds = [".omc-dock", ".omc-fiche", ".cm-apercu-rangee-active"]

@@ -3586,13 +3586,20 @@ function createPlugin(CoreInput, obsidianInput) {
         conteneur: this.contentEl,
         documentIframe: DOCUMENT_IFRAME,
         titre: "Card Maker",
-        prefixe: "card-maker",
+        prefixe: "card-maker", palette: "cartes",
         classes: { vue: "cm-vue-hote", cadre: "cm-cadre",
           feuille: "card-maker-feuille", actif: CLASSE_ACTIF },
         etatInterfaceInitial: { editing: false,
           pendingWrite: false, conflict: false,
           selectedPath: null, cheminsFiltres: [] },
         etatPourIframe: () => this.plugin.etatPourIframe(),
+        surEtatInterface: (etat) => {
+          const doc = this.contentEl.ownerDocument;
+          if (doc && doc.body) {
+            doc.body.classList.toggle("omc-panneau-ouvert",
+              Boolean(etat && etat.selectedPath));
+          }
+        },
         surIntention: (intention, payload) =>
           this.plugin.executerIntention(this, intention, payload),
         avantDocument: () => this.plugin.majChrome(),
@@ -4214,6 +4221,18 @@ function createPlugin(CoreInput, obsidianInput) {
       }
       if (actif) this.chromeNatif().hide();
       else if (this.chromeNatifInstance) this.chromeNatifInstance.restore();
+      /* Changement de chrome : geometrie haut rappelee sur
+         toutes les vues, comme envoyerGeometrieToutesVues de
+         l'explorateur, le decalage suit l'en-tete reel. */
+      if (actif) {
+        for (const feuille of
+            this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+          if (feuille.view && feuille.view.appliquerGeometrieHaut) {
+            feuille.view.appliquerGeometrieHaut();
+            feuille.view.envoyerGeometrie();
+          }
+        }
+      }
     }
 
     chromeNatif() {

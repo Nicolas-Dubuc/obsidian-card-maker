@@ -740,12 +740,34 @@
   margin: 0;
   background: var(--omc-fond, #232629);
 }
+/* Overflow visible sur toute la chaine, comme l'explorateur
+   de lectures : sans lui, Obsidian rogne la partie haute de
+   l'iframe remontee par decalage negatif, bande anthracite
+   en haut, tete de fiche et X hors zone visible, capture
+   iPhone Card Maker 31 dec. 2026. La vue hote seule en
+   overflow visible ne suffit pas, l'ancetre view-content
+   rogne avant elle. */
+.workspace-leaf.omc-feuille,
+.workspace-leaf.omc-feuille .workspace-leaf-content,
+.workspace-leaf.omc-feuille .view-content {
+  overflow: visible;
+}
 .workspace-leaf.omc-feuille .view-header {
   position: relative;
   z-index: 5;
   background: transparent;
   border-bottom: 0;
   box-shadow: none;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+/* Panneau ou fiche ouverte : l'en-tete Obsidian se retire en
+   fondu et ne recouvre pas le X de la fiche sous la zone
+   sure, comme explorateur-panneau-ouvert. Sans ce retrait,
+   l'en-tete transparent intercepte le toucher du X. */
+body.omc-panneau-ouvert .workspace-leaf.omc-feuille .view-header {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 body.omc-actif .workspace-leaf.omc-feuille .view-header-title-container,
 body.omc-actif .workspace-leaf.omc-feuille .view-header-title,
@@ -2300,7 +2322,7 @@ const HoteIframePartage = (() => {
   }
 
   /* Hote cote parent. options : conteneur, documentIframe,
-     titre, prefixe, classes {vue, cadre, feuille, actif},
+     titre, prefixe, palette, classes {vue, cadre, feuille, actif},
      etatInterfaceInitial, etatPourIframe(), surIntention(nom,
      payload, hote), surEtatInterface(etat), avantDocument(),
      apresDocument(), navigationNativeMasquee(),
@@ -2504,8 +2526,16 @@ const HoteIframePartage = (() => {
       if (!conteneur) return null;
       detruit = false;
       if (typeof conteneur.empty === "function") conteneur.empty();
-      const classesVue = ["omc-vue-hote", classes.vue]
+      /* Classe omc et palette sur le conteneur parent, comme
+         l'explorateur : les variables --omc-* de la palette
+         vivent sur .omc[data-omc-palette], le fond et le cadre
+         du parent les lisent, pas seulement l'iframe. */
+      const classesVue = ["omc", "omc-vue-hote", classes.vue]
         .filter(Boolean).join(" ");
+      if (opts.palette && typeof conteneur.setAttribute ===
+          "function") {
+        conteneur.setAttribute("data-omc-palette", opts.palette);
+      }
       if (typeof conteneur.addClass === "function") {
         for (const nom of classesVue.split(" ")) conteneur.addClass(nom);
       } else if (conteneur.classList) {
@@ -2574,6 +2604,18 @@ const HoteIframePartage = (() => {
         doc.body.classList.remove(classes.actif);
       }
       if (doc && doc.body) doc.body.classList.remove("omc-actif");
+      if (doc && doc.body) {
+        doc.body.classList.remove("omc-panneau-ouvert");
+      }
+      if (conteneur && conteneur.classList) {
+        conteneur.classList.remove("omc");
+        conteneur.classList.remove("omc-vue-hote");
+        if (classes.vue) conteneur.classList.remove(classes.vue);
+      }
+      if (conteneur &&
+          typeof conteneur.removeAttribute === "function") {
+        conteneur.removeAttribute("data-omc-palette");
+      }
       if (conteneur && typeof conteneur.empty === "function") {
         conteneur.empty();
       } else if (conteneur) {
