@@ -793,18 +793,27 @@ function statsPoints(cards) {
   };
 }
 
-// Resume Apercu : nombre de cartes, barre verticale, cout
-// moyen en points d'action, virgule francaise, aucun signe de
-// dollar. Denominateur honnete quand seul un sous-ensemble a
-// des points, aucun point dit tel quel.
+// Resume Apercu compresse, demande 1er janv. 2027 : nombre,
+// barre verticale, moyenne en points d'action, virgule
+// francaise, aucun signe de dollar, aucun mot en trop.
+// Denominateur en petit entre parentheses quand seul un
+// sous-ensemble a des points, sans lui la moyenne trompe.
+// Aucun point dit "aucun", jamais zero invente.
+function moyenneApercu(total, stats) {
+  if (!stats || !stats.n || stats.moyenne === null ||
+      stats.moyenne === undefined) {
+    return { texte: "aucun", suffixe: "" };
+  }
+  return {
+    texte: stats.moyenne.toFixed(2).replace(".", ","),
+    suffixe: stats.n === total ? "" : "(" + stats.n + ")",
+  };
+}
+
 function formatResumeCout(total, stats) {
-  const cartes = total + (total === 1 ? " carte" : " cartes");
-  if (!stats || !stats.n) return cartes + " | coût moyen : aucun point";
-  const moyenne = stats.moyenne.toFixed(2).replace(".", ",");
-  const base = cartes + " | coût moyen " + moyenne;
-  return stats.n === total
-    ? base
-    : base + " (" + stats.n + " avec points)";
+  const moyenne = moyenneApercu(total, stats);
+  return total + " | " + moyenne.texte +
+    (moyenne.suffixe ? " " + moyenne.suffixe : "");
 }
 
 const moteurFiltres = FiltresPartages.createEngine(FAMILLES_FILTRES, texteRechercheCarte);
@@ -1610,6 +1619,10 @@ function createPlugin(CoreInput, obsidianInput) {
       this.surlignePath = null;
       this.brouillon = {}; // champs du formulaire de la page unique
       this.vueCartes = "liste"; // rangees par defaut, grille secondaire
+      // Tri des sections Apercu, par section, memoire de session
+      // seulement, aucune persistance : criteres dans l'ordre
+      // touche, priorite 1 2 3, patron explorateur.
+      this.trisApercu = {};
       this.animerVue = true; // entree de vue au premier affichage
       // Question dans le chat : null vaut la plus recente pas
       // repondue, derniere ouverte dans l'ordre de la note.
@@ -1916,11 +1929,19 @@ function createPlugin(CoreInput, obsidianInput) {
       const famillesActives = moteurFiltres.activeFamilies(this.filters).length +
         (this.filters.search ? 1 : 0);
 
+      // Combo explorateur partout sauf En cours, aucune barre
+      // la : curseurs, icone cartes et compte resultant au
+      // centre, fleche de reinitialisation. En Cartes, cellule
+      // extra grille et liste dans la meme pilule, Git et X
+      // inchanges a droite.
       const utilitaire = ComposantsPartages.rangeeUtilitaire({
         document, icone: iconePartagee,
         filtres: this.onglet === "en-cours" ? null : {
+          combo: true,
           ouvert: this.panneauFiltres,
           badge: famillesActives,
+          compteResultant: filtrees,
+          iconeDomaine: "cartes",
           resetActif: famillesActives > 0,
           onToggle: () => {
             this.panneauFiltres = !this.panneauFiltres;
@@ -1930,6 +1951,16 @@ function createPlugin(CoreInput, obsidianInput) {
             this.filters = emptyFilters();
             this.render();
           },
+          extra: this.onglet === "cartes" ? {
+            icone: this.vueCartes === "liste" ? "grille" : "liste",
+            ariaLabel: this.vueCartes === "liste" ? "Grille" : "Liste",
+            actif: this.vueCartes === "grille",
+            onClick: () => {
+              this.vueCartes =
+                this.vueCartes === "liste" ? "grille" : "liste";
+              this.render();
+            },
+          } : null,
         },
         git: { onClick: () => this.env.intention("panneau-git", {}) },
         fermer: {
@@ -1937,22 +1968,6 @@ function createPlugin(CoreInput, obsidianInput) {
           onClick: () => this.env.intention("fermer", {}),
         },
       });
-      if (this.onglet === "cartes") {
-        // Bascule liste et grille, metier cartes, ajoutee au
-        // groupe de gauche de la rangee partagee.
-        const bascule = button("omc-pilule-verre cm-btn-vue-cartes",
-          this.vueCartes === "liste" ? "Grille" : "Liste", () => {
-            this.vueCartes = this.vueCartes === "liste" ? "grille" : "liste";
-            this.render();
-          });
-        bascule.setAttribute("aria-pressed",
-          this.vueCartes === "grille" ? "true" : "false");
-        bascule.setAttribute("aria-label",
-          this.vueCartes === "liste"
-            ? "Grille" : "Liste");
-        utilitaire.querySelector(".omc-utilitaire-gauche")
-          .appendChild(bascule);
-      }
       shell.appendChild(utilitaire);
 
       if (this.panneauFiltres && this.onglet !== "en-cours") {
@@ -1968,9 +1983,7 @@ function createPlugin(CoreInput, obsidianInput) {
           label: onglet.label,
           icon: onglet.icon,
           badge: onglet.key === "en-cours"
-            ? fileEnCours(this.cards).length
-            : onglet.key === "cartes" && famillesActives > 0
-              ? filtrees : 0,
+            ? fileEnCours(this.cards).length : 0,
         })),
         onChange: (key) => this.changerOnglet(key),
       }));
@@ -2135,20 +2148,26 @@ function createPlugin(CoreInput, obsidianInput) {
       return slot;
     }
 
-    // Metadonnees utiles d'une rangee, champs reels seulement.
-    metaCarte(card) {
+    // Metadonnees d'une rangee en lignes fixes ordonnees,
+    // segments DOM du commun, jamais de point median en debut
+    // de ligne, captures 1er janv. 2027. Ligne 1 set, forme,
+    // age. Ligne 2 chantier, cout dollar si present, PA en
+    // accent, caracteristique. Champs reels seulement.
+    metaLignesCarte(card) {
       const cout = coutCarte(card);
+      const pa = card.points_action !== undefined &&
+        card.points_action !== null && card.points_action !== ""
+        ? { texte: card.points_action + " PA", variante: "accent" }
+        : null;
       return [
-        card.set,
-        FORMES_LABELS[card.forme] || card.forme,
-        card.age !== "" && card.age != null ? "âge " + card.age : null,
-        chantiersDerives(card).join(", ") || null,
-        cout !== null ? "coût " + cout + " $" : null,
-        card.points_action !== undefined && card.points_action !== null &&
-          card.points_action !== ""
-          ? card.points_action + " PA" : null,
-        caracteristiques(card).join(", ") || null,
-      ].filter(Boolean).join(" · ");
+        [card.set, FORMES_LABELS[card.forme] || card.forme,
+          card.age !== "" && card.age != null
+            ? "âge " + card.age : null],
+        [chantiersDerives(card).join(", ") || null,
+          cout !== null ? cout + " $" : null, pa,
+          caracteristiques(card).join(", ") || null],
+      ].map((ligne) => ligne.filter(Boolean))
+        .filter((ligne) => ligne.length);
     }
 
     // Une ligne par carte, rangee liste du module composants
@@ -2177,7 +2196,7 @@ function createPlugin(CoreInput, obsidianInput) {
         mediaHauteur: "112px",
         sur: card.id || card.path,
         titre: card.nom || card.titre || "",
-        meta: this.metaCarte(card),
+        metaLignes: this.metaLignesCarte(card),
         pastilles,
         position: position || null,
         ariaLabel: card.nom || card.id || card.path,
@@ -2198,7 +2217,7 @@ function createPlugin(CoreInput, obsidianInput) {
       const counts = counters(this.cards);
       const file = fileEnCours(this.cards);
       this.entete(shell, "En cours",
-        counts.aReviser + " à réviser · " + counts.avecQuestions +
+        counts.aReviser + " à réviser · " + counts.questions +
         " questions · " + file.length + "/" + counts.total);
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
@@ -2222,7 +2241,7 @@ function createPlugin(CoreInput, obsidianInput) {
     renderCartes(shell) {
       const filtrees = this.filteredCards();
       this.entete(shell, "Cartes",
-        filtrees.length + "/" + this.cards.length + " cartes");
+        filtrees.length + "/" + this.cards.length);
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
         body.appendChild(h("div", "omc-vide",
@@ -2273,7 +2292,8 @@ function createPlugin(CoreInput, obsidianInput) {
     // l'Apercu.
     renderSets(shell) {
       const sets = setsResume(this.cards);
-      this.entete(shell, "Sets", sets.length + " sets · " + this.cards.length + " cartes");
+      this.entete(shell, "Sets",
+        sets.length + " sets · " + this.cards.length);
       const body = h("div", "omc-liste");
       if (!sets.length) body.appendChild(h("div", "omc-vide", "Aucun set"));
       for (const set of sets) {
@@ -2308,24 +2328,25 @@ function createPlugin(CoreInput, obsidianInput) {
       shell.appendChild(body);
     }
 
-    // -- Vue Apercu : comme les livres, par regroupement le
-    // nombre de cartes et le cout moyen en points d'action,
+    // -- Vue Apercu : carte statistiques commune par
+    // regroupement, nombre et moyenne en points d'action,
+    // tri combinable par section comme l'explorateur,
     // recalcules selon les filtres actifs. Toucher une rangee
     // pose ou retire le filtre de sa famille sans changer
-    // d'onglet, rangee active visible.
+    // d'onglet, rangee active visible en vert foret.
     renderApercu(shell) {
       const filtrees = applyFilters(this.cards, this.filters);
       const counts = counters(filtrees);
       this.entete(shell, "Aperçu",
-        filtrees.length + "/" + this.cards.length + " cartes");
+        filtrees.length + "/" + this.cards.length);
       const body = h("div", "omc-liste");
       const resume = h("section", "cm-apercu-resume");
       const tuiles = [
-        [String(counts.total), "cartes"],
+        [String(counts.total), ""],
         [String(counts.aReviser), "à réviser"],
         [String(counts.approuvees), "approuvées"],
-        [String(counts.questions), "questions, " +
-          counts.avecQuestions + " cartes"],
+        [String(counts.questions),
+          "questions · " + counts.avecQuestions],
       ];
       for (const [valeur, label] of tuiles) {
         const tuile = h("div", "cm-apercu-tuile");
@@ -2333,7 +2354,7 @@ function createPlugin(CoreInput, obsidianInput) {
         tuile.appendChild(h("span", "cm-apercu-tuile-label", label));
         resume.appendChild(tuile);
       }
-      resume.appendChild(h("div", "cm-apercu-cout-global",
+      resume.appendChild(h("div", "cm-apercu-global",
         formatResumeCout(filtrees.length, statsPoints(filtrees))));
       body.appendChild(resume);
       const agregats = agregations(filtrees);
@@ -2349,41 +2370,45 @@ function createPlugin(CoreInput, obsidianInput) {
       ];
       for (const [key, label] of sections) {
         const famille = FAMILLES_FILTRES.find((f) => f.key === key);
-        const section = h("section", "cm-apercu-section");
-        section.appendChild(h("h3", "cm-section-title", label));
-        for (const ligne of agregats[key].filter((l) => l.compte > 0)) {
-          const actif = (this.filters[key] || []).length === 1 &&
-            String(this.filters[key][0]) === String(ligne.valeur);
-          const row = h("button", "cm-apercu-rangee" +
-            (actif ? " cm-apercu-rangee-active" : ""));
-          row.type = "button";
-          row.dataset.famille = key;
-          row.dataset.valeur = String(ligne.valeur);
-          row.setAttribute("aria-pressed", actif ? "true" : "false");
-          const nom = (famille.labels && famille.labels[ligne.valeur]) ||
-            (key === "age" && ligne.valeur !== "sans"
-              ? "Âge " + ligne.valeur : ligne.valeur);
-          const tete = h("span", "cm-apercu-tete");
-          tete.appendChild(h("span", "cm-apercu-nom", nom));
-          tete.appendChild(h("span", "cm-apercu-resume-ligne",
-            formatResumeCout(ligne.compte,
-              { n: ligne.pointsN, moyenne: ligne.coutMoyen })));
-          row.appendChild(tete);
-          const barre = h("span", "cm-barre cm-apercu-barre");
-          const remplissage = h("span",
-            "cm-barre-remplissage " +
-            (key === "statut" && ligne.valeur === "approuvee"
-              ? "cm-barre-verte" : "cm-barre-orange"));
-          const proportion = ligne.denominateur
-            ? Math.min(100, Math.round(100 * ligne.compte / ligne.denominateur)) : 0;
-          remplissage.style.width = proportion + "%";
-          barre.appendChild(remplissage);
-          row.appendChild(barre);
-          row.addEventListener("click", () =>
-            this.basculerFiltreApercu(key, ligne.valeur));
-          section.appendChild(row);
-        }
-        body.appendChild(section);
+        const criteres = this.trisApercu[key] || [];
+        const lignes = agregats[key]
+          .filter((ligne) => ligne.compte > 0)
+          .map((ligne) => {
+            const nom = (famille.labels &&
+              famille.labels[ligne.valeur]) ||
+              (key === "age" && ligne.valeur !== "sans"
+                ? "Âge " + ligne.valeur : ligne.valeur);
+            const moyenne = moyenneApercu(ligne.compte,
+              { n: ligne.pointsN, moyenne: ligne.coutMoyen });
+            return {
+              valeur: ligne.valeur,
+              label: nom,
+              compte: ligne.compte,
+              moyenne: ligne.coutMoyen,
+              moyenneTexte: moyenne.texte,
+              suffixe: moyenne.suffixe,
+              actif: (this.filters[key] || []).length === 1 &&
+                String(this.filters[key][0]) === String(ligne.valeur),
+              dataset: { famille: key, valeur: String(ligne.valeur) },
+              onClick: () => this.basculerFiltreApercu(key, ligne.valeur),
+            };
+          });
+        body.appendChild(ComposantsPartages.carteStatistiques({
+          document, icone: iconePartagee,
+          titre: label,
+          iconeCompte: "cartes",
+          criteres,
+          onBasculerCritere: (critere) => {
+            this.trisApercu[key] =
+              FiltresPartages.basculerCritere(criteres, critere);
+            this.render();
+          },
+          onReinitialiserTri: () => {
+            this.trisApercu[key] = [];
+            this.render();
+          },
+          lignes: FiltresPartages.trierAgregats(lignes, criteres),
+        }));
       }
       shell.appendChild(body);
     }
@@ -4420,7 +4445,7 @@ module.exports = {
   coutCarte,
   pointsCarte,
   statsPoints,
-  formatResumeCout,
+  formatResumeCout, moyenneApercu,
   buildReponseQuestion,
   retirerBlocExact,
   annulerReponseQuestion,

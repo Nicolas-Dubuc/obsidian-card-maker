@@ -96,13 +96,8 @@ html, body {
   color: var(--cm-texte-doux);
 }
 
-/* Bascule liste et grille dans la rangee utilitaire partagee. */
-.cm-btn-vue-cartes {
-  min-height: 46px;
-  padding: 8px 14px;
-  font-weight: 600;
-  color: var(--cm-texte);
-}
+/* Bascule grille et liste : cellule extra du combo commun,
+   aucun style local. */
 
 /* Rangees cartes : miniature egale face a gauche, emplacement
    uniforme 84 par 112, la face garde ses proportions propres
@@ -125,8 +120,12 @@ html, body {
 .cm-miniature .cm-face { height: 100%; align-items: center; }
 .cm-miniature .cm-face svg { max-height: 112px; max-width: 84px; }
 .cm-rangee-carte .omc-rangee-sur { color: var(--cm-orange-clair); }
-.cm-rangee-carte .omc-rangee-meta { color: var(--cm-texte-doux); }
-.cm-rangee-carte .omc-rangee-titre { min-height: 2.44em; }
+.cm-rangee-carte .omc-rangee-meta {
+  color: var(--cm-texte-doux); font-weight: 600;
+}
+/* Titre reserve 2,44em et meta segmentees : commun, patron
+   Livres explorateur. Media face 84 par 112 inchange, hauteur
+   auto anti-clip gardee. */
 
 /* Vue Cartes : grille 2 colonnes, face uniforme. */
 .cm-grid {
@@ -260,16 +259,18 @@ html, body {
 }
 .cm-set-barre { width: 100%; margin-top: 2px; }
 
-/* Vue Apercu : tuiles resume, rangees nombre de cartes et
-   cout moyen en points d'action, compactes car nombreuses. */
+/* Vue Apercu : tuiles resume locales, sections en carte
+   statistiques commune (tri, barres fines, ligne active vert
+   foret, titre orange pale par variable de palette). */
 .cm-apercu-resume {
   border: 1px solid var(--cm-bord);
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--cm-surface);
-  padding: 12px 14px;
+  padding: 17px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2);
 }
 .cm-apercu-tuile {
   display: flex;
@@ -285,73 +286,21 @@ html, body {
   color: var(--cm-orange-pale);
   overflow-wrap: anywhere;
 }
-.cm-apercu-tuile-label { font-size: 12px; color: var(--cm-texte-doux); }
-.cm-apercu-cout-global {
+.cm-apercu-tuile-label {
+  font-size: 12px; color: var(--cm-texte-doux); min-height: 1.35em;
+}
+.cm-apercu-global {
   grid-column: 1 / -1;
   font-size: 13px;
   color: var(--cm-vert-pale);
   line-height: 1.4;
-}
-.cm-apercu-section {
-  border: 1px solid var(--cm-bord);
-  border-radius: 16px;
-  background: var(--cm-surface);
-  padding: 12px 14px;
+  font-variant-numeric: tabular-nums;
 }
 .cm-section-title {
   font-size: 15px;
   font-weight: 700;
   margin: 0 0 8px;
 }
-.cm-apercu-rangee {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  height: auto;
-  min-height: 52px;
-  padding: 9px 10px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--cm-texte);
-  text-align: left;
-  cursor: pointer;
-}
-/* Filtre pose depuis l'Apercu, sans changer d'onglet : rangee
-   visiblement active, second clic retire le filtre. */
-.cm-apercu-rangee-active {
-  background: var(--cm-orange-doux);
-  border-color: var(--cm-orange-vif);
-}
-.cm-apercu-rangee-active .cm-apercu-nom {
-  color: var(--cm-orange-pale);
-  font-weight: 700;
-}
-.cm-apercu-tete {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-}
-.cm-apercu-nom {
-  flex: 0 0 auto;
-  max-width: 44%;
-  font-size: 14px;
-  overflow-wrap: break-word;
-  min-width: 0;
-}
-.cm-apercu-resume-ligne {
-  flex: 1 1 auto;
-  font-size: 12.5px;
-  color: var(--cm-vert-pale);
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-.cm-apercu-barre { width: 100%; }
 
 /* Fiche page unique comme une page de livre : en-tete statut
    et X, hero face a gauche et identite a droite, champs

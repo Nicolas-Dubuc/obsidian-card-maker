@@ -162,13 +162,17 @@
 
   if (scenario === "cartes" || scenario === "cartes-grille") {
     cliquerTexte(".omc-onglet", "Cartes");
-    if (scenario === "cartes-grille") cliquerTexte(".cm-btn-vue-cartes", "Grille");
+    if (scenario === "cartes-grille") {
+      const extra = doc.querySelector(".omc-combo-extra");
+      if (extra) extra.click();
+    }
   }
   if (scenario === "sets") cliquerTexte(".omc-onglet", "Sets");
   if (scenario === "apercu") cliquerTexte(".omc-onglet", "Aperçu");
   if (scenario === "filtres") {
     cliquerTexte(".omc-onglet", "Cartes");
-    cliquerTexte(".omc-btn-filtres", "Filtres");
+    const curseurs = doc.querySelector(".omc-btn-curseurs");
+    if (curseurs) curseurs.click();
   }
   if (["fiche", "fiche-face-pleine", "fiche-question-chat",
        "confirmation", "fiche-enregistrer", "fiche-apres-fleche",
@@ -296,7 +300,39 @@
     ok(q(".omc-onglet-actif").textContent.includes("En cours"), "onglet actif En cours");
     ok(q(".omc-onglet[data-key='en-cours'] .omc-badge") && q(".omc-onglet[data-key='en-cours'] .omc-badge").textContent === "6",
       "pastille en cours egale file 6");
-    ok(!q(".omc-btn-filtres"), "aucune barre Filtres en En cours");
+    ok(!q(".omc-combo") && !q(".omc-btn-filtres") &&
+      Boolean(q(".omc-pilule-git-x")),
+      "aucun combo en En cours, Git X reste");
+    ok(q(".omc-entete-sous").textContent ===
+      "6 à réviser · 6 questions · 6/14",
+      "en cours entete compresse exacte, vu " +
+      q(".omc-entete-sous").textContent);
+    // Meta segmentees En cours : deux lignes fixes, aucun
+    // separateur en debut de ligne visuelle, pastilles colonne
+    // droite, position en bas de la colonne.
+    const metaLignesEnCours = qa(".omc-rangee-meta-ligne");
+    ok(metaLignesEnCours.length >= 6 &&
+      qa(".cm-rangee-carte").every((r) => {
+        const n = r.querySelectorAll(".omc-rangee-meta-ligne").length;
+        return n >= 1 && n <= 2;
+      }),
+      "en cours meta lignes fixes, vide omise sans trou");
+    ok(metaLignesEnCours.every((ligne) => {
+      const premier = ligne.querySelector(".omc-rangee-segment");
+      const sep = ligne.querySelector(".omc-rangee-separateur");
+      return premier && !premier.textContent.trim().startsWith("·") &&
+        (!sep || sep.getBoundingClientRect().left >
+          premier.getBoundingClientRect().left);
+    }), "en cours aucun separateur orphelin");
+    const rangeeEnCours = q(".cm-rangee-carte");
+    const pastillesRect = rangeeEnCours
+      .querySelector(".omc-rangee-pastilles").getBoundingClientRect();
+    const positionRectEnCours = rangeeEnCours
+      .querySelector(".omc-rangee-position").getBoundingClientRect();
+    const rangeeRectEnCours = rangeeEnCours.getBoundingClientRect();
+    ok(pastillesRect.right <= rangeeRectEnCours.right &&
+      positionRectEnCours.bottom >= rangeeRectEnCours.bottom - 16,
+      "en cours pastilles droite, position en bas");
     ok(qa(".cm-rangee-carte").length === 6, "file de 6 rangees");
     ok(qa(".cm-miniature").length === 6, "miniatures en cours");
     await attendre(250);
@@ -664,25 +700,61 @@
     ok(qa(".cm-miniature svg").length > 0, "miniatures rangees rendues");
     ok(doc.body.textContent.includes("sans jamais décider"),
       "titre long complet en rangee");
-    // Filtres porte une icone : le groupe icone plus label est
-    // centre, le label seul est decale de la moitie de l'icone.
-    const filtresBtn = q(".omc-btn-filtres");
-    ok(doc.defaultView.getComputedStyle(filtresBtn).justifyContent === "center" &&
-      doc.defaultView.getComputedStyle(filtresBtn).textAlign === "center",
-      "bouton Filtres centre calcule");
-    const filtresIcone = filtresBtn.querySelector(".omc-icone")
-      .getBoundingClientRect();
-    const filtresLabel = filtresBtn.querySelector(".omc-btn-label")
-      .getBoundingClientRect();
-    const groupeCentre = (filtresIcone.left + filtresLabel.right) / 2;
-    ok(Math.abs(groupeCentre - centre(filtresBtn)) <= 2,
-      "bouton Filtres groupe icone label au centre, decalage " +
-      Math.abs(groupeCentre - centre(filtresBtn)).toFixed(1) + " px");
-    const basculeVue = q(".cm-btn-vue-cartes");
-    ok(doc.defaultView.getComputedStyle(basculeVue).justifyContent === "center",
-      "bouton Grille Liste centre");
+    // Combo explorateur en Cartes : pilule unique 4 cellules
+    // avec extra grille, compte resultant centre, badge
+    // familles masque a zero, reset desactive opacite 0,48,
+    // Git et X non pousses, aucun mot filtre visible.
+    ok(q(".omc-entete-sous").textContent === "14/14",
+      "cartes entete compresse sans mot en trop");
+    const cellulesCombo = qa(".omc-combo-cellule");
+    ok(cellulesCombo.length === 4 && cellulesCombo.every((c) => {
+      const r = c.getBoundingClientRect();
+      return Math.round(r.width) === 44 && Math.round(r.height) === 40;
+    }), "combo cartes 4 cellules 44 par 40");
+    ok(q(".omc-combo-compte").textContent === "14" &&
+      q(".omc-combo-centre").tagName !== "BUTTON",
+      "combo compte resultant 14 centre non cliquable");
+    ok(!q(".omc-btn-curseurs .omc-badge"),
+      "combo badge familles masque a zero");
+    const resetCombo = q(".omc-combo .omc-btn-reinit");
+    ok(resetCombo.disabled &&
+      doc.defaultView.getComputedStyle(resetCombo).opacity === "0.48",
+      "combo reset desactive opacite 0,48");
+    const comboRect = q(".omc-combo").getBoundingClientRect();
+    const gitXRect = q(".omc-pilule-git-x").getBoundingClientRect();
+    ok(Math.abs(402 - gitXRect.right - 14) <= 1 &&
+      comboRect.right < gitXRect.left,
+      "combo grille sans pousser Git X, combo droite " +
+      Math.round(comboRect.right) + " Git gauche " +
+      Math.round(gitXRect.left));
+    ok(!q(".omc-utilitaire").textContent.includes("Filtres") &&
+      q(".omc-btn-curseurs").getAttribute("aria-label") === "Filtres",
+      "combo aucun mot filtre visible, aria conserve");
+    ok(q(".omc-combo-extra").getAttribute("aria-label") === "Grille",
+      "combo extra grille aria");
+    // Meta Cartes : ordre ligne 1 set forme age, ligne 2
+    // chantier cout PA caracteristique, aucun orphelin.
+    const metaCartes = qa(".cm-rangee-carte .omc-rangee-meta-ligne");
+    ok(metaCartes.length >= 14 && metaCartes.length <= 28 &&
+      metaCartes.every((ligne) =>
+        !ligne.querySelector(".omc-rangee-segment")
+          .textContent.trim().startsWith("·")),
+      "cartes meta lignes fixes par rangee, aucun orphelin");
+    const rangeeEmploye = qa(".cm-rangee-carte")
+      .find((r) => r.textContent.includes("SYN-F01"));
+    const lignesEmploye = rangeeEmploye
+      .querySelectorAll(".omc-rangee-meta-ligne");
+    ok(lignesEmploye[0].textContent.includes("atelier-fictif") &&
+      lignesEmploye[0].textContent.includes("Employé") &&
+      lignesEmploye[0].textContent.includes("âge 2") &&
+      lignesEmploye[1].textContent.includes("3 $"),
+      "cartes meta ordre set forme age, cout ligne 2, vu " +
+      lignesEmploye[0].textContent + " / " +
+      lignesEmploye[1].textContent);
+    ok(doc.documentElement.scrollWidth <= 402,
+      "cartes aucun debordement horizontal");
     // Grille secondaire, emplacement uniforme.
-    cliquerTexte(".cm-btn-vue-cartes", "Grille");
+    q(".omc-combo-extra").click();
     await attendre(250);
     ok(view.vueCartes === "grille", "bascule grille");
     const slots = qa(".cm-face-slot");
@@ -705,7 +777,7 @@
     ok(qa(".cm-face-slot svg").length > 0, "faces rendues paresseusement");
 
     // Panneau filtres : chips centrees, compte resultant, zero grise.
-    cliquerTexte(".omc-btn-filtres", "Filtres");
+    q(".omc-btn-curseurs").click();
     await attendre(30);
     ok(Boolean(q(".omc-panneau-filtres")), "panneau filtres ouvert");
     const panneau = q(".omc-panneau-filtres").getBoundingClientRect();
@@ -728,7 +800,7 @@
     cliquerTexte(".omc-panneau-pied .omc-btn", "Réinitialiser");
     await attendre(30);
     ok(qa(".cm-grid-item").length === 14, "reinitialisation un toucher");
-    cliquerTexte(".omc-btn-filtres", "Filtres");
+    q(".omc-btn-curseurs").click();
     await attendre(20);
 
     // Sets compact : rangees raisonnables, pastille horizontale,
@@ -736,6 +808,12 @@
     cliquerTexte(".omc-onglet", "Sets");
     await attendre(30);
     ok(qa(".cm-set-rangee").length === 2, "2 rangees de set compactes");
+    ok(q(".omc-entete-sous").textContent === "2 sets · 14",
+      "sets entete compresse sans mot en trop, vu " +
+      q(".omc-entete-sous").textContent);
+    ok(qa(".omc-combo-cellule").length === 3 &&
+      q(".omc-combo-compte").textContent === "14",
+      "combo sets 3 cellules compte resultant");
     const setRect = q(".cm-set-rangee").getBoundingClientRect();
     ok(setRect.height >= 76 && setRect.height <= 150,
       "rangee set hauteur raisonnable, vu " + Math.round(setRect.height));
@@ -756,70 +834,161 @@
     await attendre(30);
     ok(view.onglet === "cartes" && qa(".cm-grid-item").length < 14,
       "set pose le filtre et va a Cartes");
-    cliquerTexte(".cm-btn-vue-cartes", "Liste");
+    ok(q(".omc-combo-extra").getAttribute("aria-label") === "Liste",
+      "combo extra liste aria en grille");
+    q(".omc-combo-extra").click();
     await attendre(30);
     view.filters = exp.internals.emptyFilters();
     view.render();
     await attendre(30);
 
-    // Apercu : nombre de cartes et cout moyen en points, aucun
-    // dollar, clic filtre sans changer d'onglet.
+    // Apercu compresse 1er janv. 2027 : carte statistiques
+    // commune, nombre et moyenne sans mot en trop, tri
+    // combinable par section, clic filtre sans changer
+    // d'onglet, combo compte resultant et reset.
     cliquerTexte(".omc-onglet", "Aperçu");
     await attendre(30);
-    ok(qa(".cm-apercu-section").length === 13, "apercu 13 regroupements");
-    ok(q(".cm-apercu-cout-global").textContent ===
-      "14 cartes | coût moyen 2,22 (9 avec points)",
-      "apercu resume global points exact, vu " +
-      q(".cm-apercu-cout-global").textContent);
-    ok(!q(".cm-shell").textContent.includes("$"),
-      "apercu aucun signe de dollar");
+    ok(qa(".omc-carte-stats").length === 13, "apercu 13 regroupements");
+    ok(q(".omc-entete-sous").textContent === "14/14",
+      "apercu entete 14/14 sans mot en trop");
+    ok(q(".cm-apercu-global").textContent === "14 | 2,22 (9)",
+      "apercu resume global compresse exact, vu " +
+      q(".cm-apercu-global").textContent);
+    const tuilesTexte = qa(".cm-apercu-tuile").map((t) =>
+      (t.querySelector(".cm-apercu-tuile-valeur").textContent + " " +
+        t.querySelector(".cm-apercu-tuile-label").textContent)
+        .trim().replace(/\s+/g, " "));
+    ok(tuilesTexte.join(" / ") ===
+      "14 / 6 à réviser / 7 approuvées / 6 questions · 5",
+      "apercu tuiles compressees, vu " + tuilesTexte.join(" / "));
+    const texteApercu = q(".omc-entete").textContent +
+      q(".omc-liste").textContent + q(".omc-utilitaire").textContent;
+    ok(!/filtre/i.test(texteApercu) && !/cartes/i.test(texteApercu) &&
+      !texteApercu.includes("coût moyen") &&
+      !texteApercu.includes("$"),
+      "apercu aucun mot filtre cartes cout moyen, aucun dollar");
+    ok(qa(".omc-combo-cellule").length === 3 &&
+      q(".omc-combo-compte").textContent === "14",
+      "combo apercu 3 cellules compte resultant 14");
     const ligneApercu = (famille, valeur) =>
-      qa(".cm-apercu-rangee").find((r) =>
+      qa(".omc-stat-rangee").find((r) =>
         r.dataset.famille === famille && r.dataset.valeur === valeur);
-    ok(ligneApercu("forme", "employe").textContent
-      .includes("3 cartes | coût moyen : aucun point"),
+    ok(ligneApercu("forme", "employe")
+      .querySelector(".omc-stat-compte").textContent === "3" &&
+      ligneApercu("forme", "employe")
+      .querySelector(".omc-stat-moyenne-valeur")
+      .textContent === "aucun",
       "apercu employes aucun point, cout employe ignore");
-    ok(ligneApercu("forme", "evenement").textContent
-      .includes("4 cartes | coût moyen 2,00"),
-      "apercu evenements points exacts");
-    ok(ligneApercu("cout", "3").textContent.includes("aucun point"),
+    ok(ligneApercu("forme", "evenement")
+      .querySelector(".omc-stat-compte").textContent === "4" &&
+      ligneApercu("forme", "evenement")
+      .querySelector(".omc-stat-moyenne-valeur")
+      .textContent === "2,00",
+      "apercu evenements nombre et moyenne exacts");
+    ok(ligneApercu("statut", "a_reviser")
+      .querySelector(".omc-stat-suffixe").textContent === "(4)",
+      "apercu denominateur petit si sous-ensemble");
+    ok(ligneApercu("cout", "3")
+      .querySelector(".omc-stat-moyenne-valeur")
+      .textContent === "aucun",
       "apercu famille cout affiche les points sans dollar");
-    ok(doc.defaultView.getComputedStyle(ligneApercu("forme", "employe")).textAlign === "left",
+    ok(doc.defaultView.getComputedStyle(
+      ligneApercu("forme", "employe")).textAlign === "left",
       "rangee apercu a gauche");
+    const barreApercu = ligneApercu("statut", "approuvee")
+      .querySelector(".omc-stat-barre");
+    ok(Math.round(barreApercu.getBoundingClientRect().height) === 4,
+      "apercu barre fine hauteur 4");
+    // Tri combinable section Statut : compte, puis alpha en
+    // priorite 2, retrait du compte, reinit conditionnelle.
+    const sectionStatut = () => qa(".omc-carte-stats")[0];
+    const ordreStatut = () => Array.from(
+      sectionStatut().querySelectorAll(".omc-stat-nom"))
+      .map((n) => n.textContent).join(",");
+    const triBtn = (critere) => sectionStatut()
+      .querySelector('[data-critere="' + critere + '"]');
+    ok(!sectionStatut().querySelector(".omc-tri-reinit"),
+      "tri reinit masquee sans critere");
+    triBtn("compte").click();
+    await attendre(20);
+    ok(ordreStatut() === "Approuvée,À réviser,Confirmée" &&
+      triBtn("compte").querySelector(".omc-tri-priorite")
+      .textContent === "1",
+      "tri compte decroissant priorite 1, vu " + ordreStatut());
+    triBtn("alpha").click();
+    await attendre(20);
+    ok(ordreStatut() === "Approuvée,À réviser,Confirmée" &&
+      triBtn("compte").querySelector(".omc-tri-priorite")
+      .textContent === "1" &&
+      triBtn("alpha").querySelector(".omc-tri-priorite")
+      .textContent === "2",
+      "tri combinable alpha priorite 2");
+    triBtn("compte").click();
+    await attendre(20);
+    ok(ordreStatut() === "À réviser,Approuvée,Confirmée" &&
+      triBtn("alpha").querySelector(".omc-tri-priorite")
+      .textContent === "1",
+      "tri retrait compte, alpha priorite 1 croissant");
+    triBtn("moyenne").click();
+    await attendre(20);
+    ok(triBtn("moyenne").querySelector(".omc-tri-priorite")
+      .textContent === "2" &&
+      view.trisApercu.statut.join() === "alpha,moyenne",
+      "tri etoile moyenne combinable, etat session");
+    sectionStatut().querySelector(".omc-tri-reinit").click();
+    await attendre(20);
+    ok(!sectionStatut().querySelector(".omc-tri-priorite") &&
+      ordreStatut() === "À réviser,Approuvée,Confirmée",
+      "tri reinit conditionnelle, ordre origine");
+    ok(doc.documentElement.scrollWidth <= 402,
+      "apercu aucun debordement horizontal");
     view.poserScrollListe(250);
     ligneApercu("statut", "a_reviser").click();
     await attendre(30);
     ok(view.onglet === "apercu", "clic apercu reste en Apercu");
     ok(ligneApercu("statut", "a_reviser")
-      .classList.contains("cm-apercu-rangee-active") &&
+      .classList.contains("omc-stat-rangee-active") &&
       ligneApercu("statut", "a_reviser").getAttribute("aria-pressed") === "true",
       "rangee apercu active visible");
-    ok(q(".omc-entete-sous").textContent.startsWith("6/14"),
-      "apercu statistiques recalculees");
+    ok(q(".omc-entete-sous").textContent === "6/14" &&
+      q(".omc-combo-compte").textContent === "6" &&
+      q(".omc-btn-curseurs .omc-badge").textContent === "1" &&
+      !q(".omc-combo .omc-btn-reinit").disabled,
+      "apercu recalcule, combo compte 6 badge familles 1 reset actif");
     ok(Math.abs(q(".cm-shell").scrollTop - 250) <= 2,
       "apercu scroll preserve au clic, vu " + q(".cm-shell").scrollTop);
     ligneApercu("statut", "a_reviser").click();
     await attendre(30);
     ok(view.onglet === "apercu" &&
-      q(".omc-entete-sous").textContent.startsWith("14/14") &&
-      !q(".cm-apercu-rangee-active"),
+      q(".omc-entete-sous").textContent === "14/14" &&
+      !q(".omc-stat-rangee-active") &&
+      q(".omc-combo-compte").textContent === "14",
       "second clic apercu retire le filtre");
     ligneApercu("forme", "employe").click();
     await attendre(30);
-    ok(q(".omc-entete-sous").textContent.startsWith("3/14"),
-      "apercu filtre forme applique");
-    cliquerTexte(".omc-btn-filtres", "Filtres");
+    ok(q(".omc-entete-sous").textContent === "3/14" &&
+      q(".omc-combo-compte").textContent === "3",
+      "apercu filtre forme applique, combo compte 3");
+    q(".omc-btn-curseurs").click();
     await attendre(30);
     const chipEmploye = qa(".omc-chip")
       .find((c) => c.textContent.startsWith("Employé"));
     ok(chipEmploye && chipEmploye.getAttribute("aria-pressed") === "true",
-      "panneau filtres coherent avec le clic apercu");
+      "panneau coherent avec le clic apercu");
     cliquerTexte(".omc-panneau-pied .omc-btn", "Réinitialiser");
     await attendre(30);
-    ok(q(".omc-entete-sous").textContent.startsWith("14/14"),
+    ok(q(".omc-entete-sous").textContent === "14/14",
       "reset panneau coherent depuis apercu");
-    cliquerTexte(".omc-btn-filtres", "Filtres");
+    q(".omc-btn-curseurs").click();
     await attendre(20);
+    // Reset du combo lui-meme, apres un clic apercu.
+    ligneApercu("forme", "employe").click();
+    await attendre(20);
+    q(".omc-combo .omc-btn-reinit").click();
+    await attendre(20);
+    ok(q(".omc-entete-sous").textContent === "14/14" &&
+      q(".omc-combo .omc-btn-reinit").disabled,
+      "reset combo retire le filtre, fleche desactivee");
     view.poserScrollListe(0);
 
     // Fiche questions : page unique, chat sur la plus recente.
@@ -1108,7 +1277,7 @@
     ok(!q(".omc-fiche"), "toucher X ferme la fiche");
     ok(doc.documentElement.scrollWidth <= 402,
       "aucun debordement horizontal final");
-    const fonds = [".omc-dock", ".omc-fiche", ".cm-apercu-rangee-active"]
+    const fonds = [".omc-dock", ".omc-fiche", ".omc-combo"]
       .map((s) => q(s) && doc.defaultView.getComputedStyle(q(s)).backgroundImage);
     ok(fonds.every((f) => !f || f === "none"), "zero degrade calcule");
 

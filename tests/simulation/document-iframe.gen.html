@@ -294,6 +294,59 @@
   border-left: 1px solid var(--omc-bord);
 }
 
+
+/* Combo filtres explorateur, pilule unique : padding 3 rayon
+   999 verre blur 30, cellules 44 par 40, filets 1 px, icones
+   19, pastilles coin top -5 right -3 min 19 bordure 2 px.
+   Centre domaine non cliquable, pastille compte resultant en
+   accent2 (vert foret cote cartes, bordeaux cote lectures),
+   badge familles actives sur les curseurs masque a zero,
+   fleche desactivee opacite 0,48 si rien a reinitialiser.
+   Cellule extra optionnelle meme gabarit, la pilule Git et X
+   garde sa place a droite. */
+.omc-combo { padding: 3px; gap: 0; }
+.omc-combo-cellule {
+  position: relative; flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  text-align: center;
+  width: 44px; height: 40px; min-width: 44px; min-height: 40px;
+  border: 0; border-radius: 999px; background: transparent;
+  color: var(--omc-texte); padding: 0;
+}
+button.omc-combo-cellule:active {
+  transform: scale(0.94); background: rgba(255, 255, 255, 0.08);
+}
+.omc-btn-curseurs { color: var(--omc-accent-pale); }
+.omc-btn-curseurs.actif {
+  background: var(--omc-accent-doux);
+  box-shadow: inset 0 0 0 1px var(--omc-accent-fort);
+}
+.omc-combo .omc-badge {
+  top: -5px; right: -3px; border: 2px solid var(--omc-fond);
+  height: 19px; line-height: 15px;
+}
+.omc-combo-centre { color: var(--omc-accent-pale); cursor: default; }
+.omc-combo-compte {
+  position: absolute; top: -5px; right: -3px; min-width: 19px;
+  height: 19px; padding: 0 5px; border-radius: 999px;
+  border: 2px solid var(--omc-fond);
+  background: var(--omc-accent2-fort); color: var(--omc-sur-accent2);
+  font-size: 11px; font-weight: 700; line-height: 15px;
+  text-align: center; pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.omc-combo .omc-btn-reinit { color: var(--omc-doux); }
+.omc-combo .omc-btn-reinit.actif {
+  color: var(--omc-accent2-pale); background: var(--omc-accent2-doux);
+  box-shadow: inset 0 0 0 1px var(--omc-accent2-fort);
+}
+.omc-combo .omc-btn-reinit:disabled { opacity: 0.48; cursor: default; }
+.omc-combo-extra { color: var(--omc-doux); }
+.omc-combo-extra.actif {
+  color: var(--omc-accent-pale); background: var(--omc-accent-doux);
+  box-shadow: inset 0 0 0 1px var(--omc-accent-fort);
+}
+
 /* Chrome d'interface masque : tap vide bascule, defilement
    masque, fondu 0,28 s, aucun saut de contenu, zones reservees
    dans les deux etats. Le chat de fiche n'en fait pas partie. */
@@ -448,8 +501,8 @@
 .omc-rangee {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 13px; width: 100%; justify-content: normal;
-  min-height: 132px; height: auto; padding: 14px; text-align: left;
+  gap: 11px; width: 100%; justify-content: normal;
+  min-height: 132px; height: auto; padding: 12px; text-align: left;
   border: 1px solid var(--omc-bord); border-radius: 20px;
   background: var(--omc-surface); color: var(--omc-texte);
   box-shadow: var(--omc-ombre-douce);
@@ -479,6 +532,9 @@
 .omc-rangee-titre {
   font-size: 17px; font-weight: 780; line-height: 1.22;
   letter-spacing: -0.015em; overflow-wrap: anywhere;
+  /* Reserve deux lignes comme le titre Livres explorateur,
+     hauteur uniforme sans vide excessif, titre complet. */
+  min-height: 2.44em;
 }
 .omc-rangee-sous {
   font-size: 14px; color: var(--omc-doux); line-height: 1.3;
@@ -498,6 +554,178 @@
   font-size: 11.5px; color: var(--omc-doux);
   font-variant-numeric: tabular-nums; white-space: nowrap;
   margin-top: auto;
+}
+
+
+/* Metadonnees segmentees, lignes fixes ordonnees : separateur
+   colle a la fin du segment precedent, aucun point median en
+   debut de ligne visuelle. Le segment long casse en son sein,
+   jamais le separateur seul. */
+.omc-rangee-meta-lignes {
+  display: flex; flex-direction: column; gap: 1px;
+}
+.omc-rangee-meta-ligne {
+  display: flex; flex-wrap: wrap; column-gap: 6px; row-gap: 0;
+  min-width: 0;
+}
+.omc-rangee-segment {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  min-width: 0; max-width: 100%;
+}
+.omc-rangee-segment-texte { overflow-wrap: break-word; min-width: 0; }
+.omc-rangee-separateur { color: var(--omc-doux); flex: 0 0 auto; }
+.omc-rangee-segment-accent { color: var(--omc-accent-pale); }
+.omc-rangee-segment-accent2 { color: var(--omc-accent2-pale); }
+
+
+
+/* Meta structuree large : les lignes passent sous la colonne
+   pastilles, l'espace vide sous les pastilles sert les mots
+   au lieu de les coincer dans la colonne titre. Pastilles en
+   haut a droite, position en bas a droite, media sur deux
+   rangees. Sans meta structuree, grille historique intacte. */
+.omc-rangee-meta-large.omc-rangee-avec-media {
+  grid-template-areas:
+    "media texte pastilles"
+    "media meta meta";
+  grid-template-rows: auto 1fr;
+  row-gap: 3px;
+}
+.omc-rangee-meta-large.omc-rangee-sans-media {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "texte pastilles"
+    "meta meta";
+  grid-template-rows: auto 1fr;
+  row-gap: 3px;
+}
+.omc-rangee-meta-large .omc-rangee-media { grid-area: media; }
+.omc-rangee-meta-large .omc-rangee-texte { grid-area: texte; }
+.omc-rangee-meta-large .omc-rangee-meta-lignes {
+  grid-area: meta; margin-top: 0; padding-top: 2px;
+  align-self: end;
+}
+.omc-rangee-meta-large .omc-rangee-pastilles { grid-area: pastilles; }
+.omc-rangee-meta-large { position: relative; }
+.omc-rangee-meta-large .omc-rangee-position {
+  position: absolute; right: 12px; bottom: 12px; margin-top: 0;
+}
+.omc-rangee-meta-large.omc-rangee-avec-position
+  .omc-rangee-meta-lignes { padding-right: 42px; }
+
+/* Carte statistiques Apercu explorateur, valeurs du gabarit
+   traduites en variables de palette : titre accent pale
+   (orange pale cote cartes, turquoise pale cote lectures,
+   convergence par variable, pas par couleur codee), barres
+   accent (orange cote cartes), ligne active nom gras et
+   barre accent2 fort (vert foret cote cartes). Zero degrade.
+   Rangee grille nom, compte, moyenne, piste en pleine
+   largeur dessous. */
+.omc-carte-stats {
+  border: 1px solid var(--omc-bord); border-radius: 20px;
+  background: var(--omc-surface); padding: 17px;
+  box-shadow: var(--omc-ombre-douce);
+}
+.omc-carte-stats-tete {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; min-width: 0; margin-bottom: 6px;
+}
+.omc-carte-stats-titre {
+  font-size: 15px; font-weight: 750; line-height: 1.3;
+  color: var(--omc-accent-pale); margin: 0; min-width: 0;
+  overflow-wrap: break-word;
+}
+.omc-tri { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.omc-tri-btn {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  text-align: center;
+  width: 31px; height: 31px; min-width: 31px; min-height: 31px;
+  padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--omc-doux);
+}
+.omc-tri-btn:active { transform: scale(0.94); }
+.omc-tri-btn.actif {
+  color: var(--omc-accent-pale); background: var(--omc-accent-doux);
+  box-shadow: inset 0 0 0 1px var(--omc-accent-fort);
+}
+.omc-tri-priorite {
+  position: absolute; top: -4px; right: -4px; min-width: 15px;
+  height: 15px; padding: 0 3px; border-radius: 999px;
+  border: 2px solid var(--omc-surface);
+  background: var(--omc-accent-fort); color: var(--omc-sur-accent);
+  font-size: 9.5px; font-weight: 800; line-height: 11px;
+  text-align: center; pointer-events: none;
+}
+.omc-tri-reinit { color: var(--omc-accent2-pale); }
+.omc-stat-rangee {
+  display: grid; width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "nom compte moyenne" "piste piste piste";
+  column-gap: 10px; row-gap: 2px; align-items: baseline;
+  height: auto; min-height: 0; padding: 7px 8px;
+  border: 1px solid transparent; border-radius: 12px;
+  background: transparent; color: var(--omc-texte);
+  text-align: left; justify-content: normal; cursor: pointer;
+}
+.omc-stat-rangee:active { background: rgba(255, 255, 255, 0.05); }
+.omc-stat-nom {
+  grid-area: nom; font-size: 14.5px; line-height: 1.3;
+  min-width: 0; overflow-wrap: break-word;
+}
+.omc-stat-compte {
+  grid-area: compte; font-size: 15px; font-weight: 850;
+  min-width: 30px; text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.omc-stat-moyenne {
+  grid-area: moyenne; display: inline-flex; align-items: baseline;
+  gap: 4px; min-width: 52px; padding-left: 10px;
+  border-left: 1px solid var(--omc-bord);
+  font-size: 12.5px; color: var(--omc-doux);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.omc-stat-suffixe { font-size: 10.5px; color: var(--omc-doux); }
+.omc-stat-piste {
+  grid-area: piste; position: relative; display: block;
+  height: 16px; width: 100%;
+}
+.omc-stat-piste::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 7px;
+  height: 1px; background: var(--omc-bord);
+}
+.omc-stat-barre {
+  position: absolute; left: 0; top: 6px; height: 4px;
+  width: 0; border-radius: 999px; background: var(--omc-accent);
+  transition: width 840ms var(--omc-courbe-douce);
+  transition-delay: var(--omc-stat-delai, 0ms);
+}
+.omc-stat-point {
+  position: absolute; top: 4px; left: 0;
+  width: 8px; height: 8px; border-radius: 999px;
+  background: var(--omc-accent); opacity: 0;
+  transform: translateX(-50%);
+  transition: left 580ms var(--omc-courbe-douce),
+    opacity 580ms var(--omc-courbe-douce);
+  transition-delay: var(--omc-stat-delai, 0ms);
+}
+.omc-stat-visible .omc-stat-barre { width: var(--omc-stat-largeur, 2%); }
+.omc-stat-visible .omc-stat-point {
+  left: var(--omc-stat-largeur, 2%); opacity: 1;
+}
+.omc-stat-rangee-active {
+  background: var(--omc-accent2-doux);
+  border-color: var(--omc-accent2-fort);
+}
+.omc-stat-rangee-active .omc-stat-nom {
+  font-weight: 800; color: var(--omc-accent2-pale);
+}
+.omc-stat-rangee-active .omc-stat-compte {
+  color: var(--omc-accent2-pale);
+}
+.omc-stat-rangee-active .omc-stat-barre,
+.omc-stat-rangee-active .omc-stat-point {
+  background: var(--omc-accent2);
 }
 
 /* Fiche fixe : feuille pleine hauteur calee sur la zone sure,
@@ -707,6 +935,10 @@
   .omc-chrome-masque .omc-utilitaire,
   .omc-chrome-masque .omc-sliders-haut { transform: none; }
   .omc-onglet:active, .omc-rangee:active { transform: none; }
+  .omc-stat-barre, .omc-stat-point { transition: none; }
+  button.omc-combo-cellule:active, .omc-tri-btn:active {
+    transform: none;
+  }
   .omc-vue-entre .omc-entete, .omc-vue-entre .omc-liste,
   .omc-vue-entre .omc-rangee, .omc-fiche, .omc-panneau-filtres {
     animation: none;
@@ -906,13 +1138,8 @@ html, body {
   color: var(--cm-texte-doux);
 }
 
-/* Bascule liste et grille dans la rangee utilitaire partagee. */
-.cm-btn-vue-cartes {
-  min-height: 46px;
-  padding: 8px 14px;
-  font-weight: 600;
-  color: var(--cm-texte);
-}
+/* Bascule grille et liste : cellule extra du combo commun,
+   aucun style local. */
 
 /* Rangees cartes : miniature egale face a gauche, emplacement
    uniforme 84 par 112, la face garde ses proportions propres
@@ -935,8 +1162,12 @@ html, body {
 .cm-miniature .cm-face { height: 100%; align-items: center; }
 .cm-miniature .cm-face svg { max-height: 112px; max-width: 84px; }
 .cm-rangee-carte .omc-rangee-sur { color: var(--cm-orange-clair); }
-.cm-rangee-carte .omc-rangee-meta { color: var(--cm-texte-doux); }
-.cm-rangee-carte .omc-rangee-titre { min-height: 2.44em; }
+.cm-rangee-carte .omc-rangee-meta {
+  color: var(--cm-texte-doux); font-weight: 600;
+}
+/* Titre reserve 2,44em et meta segmentees : commun, patron
+   Livres explorateur. Media face 84 par 112 inchange, hauteur
+   auto anti-clip gardee. */
 
 /* Vue Cartes : grille 2 colonnes, face uniforme. */
 .cm-grid {
@@ -1070,16 +1301,18 @@ html, body {
 }
 .cm-set-barre { width: 100%; margin-top: 2px; }
 
-/* Vue Apercu : tuiles resume, rangees nombre de cartes et
-   cout moyen en points d'action, compactes car nombreuses. */
+/* Vue Apercu : tuiles resume locales, sections en carte
+   statistiques commune (tri, barres fines, ligne active vert
+   foret, titre orange pale par variable de palette). */
 .cm-apercu-resume {
   border: 1px solid var(--cm-bord);
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--cm-surface);
-  padding: 12px 14px;
+  padding: 17px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2);
 }
 .cm-apercu-tuile {
   display: flex;
@@ -1095,73 +1328,21 @@ html, body {
   color: var(--cm-orange-pale);
   overflow-wrap: anywhere;
 }
-.cm-apercu-tuile-label { font-size: 12px; color: var(--cm-texte-doux); }
-.cm-apercu-cout-global {
+.cm-apercu-tuile-label {
+  font-size: 12px; color: var(--cm-texte-doux); min-height: 1.35em;
+}
+.cm-apercu-global {
   grid-column: 1 / -1;
   font-size: 13px;
   color: var(--cm-vert-pale);
   line-height: 1.4;
-}
-.cm-apercu-section {
-  border: 1px solid var(--cm-bord);
-  border-radius: 16px;
-  background: var(--cm-surface);
-  padding: 12px 14px;
+  font-variant-numeric: tabular-nums;
 }
 .cm-section-title {
   font-size: 15px;
   font-weight: 700;
   margin: 0 0 8px;
 }
-.cm-apercu-rangee {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  height: auto;
-  min-height: 52px;
-  padding: 9px 10px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--cm-texte);
-  text-align: left;
-  cursor: pointer;
-}
-/* Filtre pose depuis l'Apercu, sans changer d'onglet : rangee
-   visiblement active, second clic retire le filtre. */
-.cm-apercu-rangee-active {
-  background: var(--cm-orange-doux);
-  border-color: var(--cm-orange-vif);
-}
-.cm-apercu-rangee-active .cm-apercu-nom {
-  color: var(--cm-orange-pale);
-  font-weight: 700;
-}
-.cm-apercu-tete {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-}
-.cm-apercu-nom {
-  flex: 0 0 auto;
-  max-width: 44%;
-  font-size: 14px;
-  overflow-wrap: break-word;
-  min-width: 0;
-}
-.cm-apercu-resume-ligne {
-  flex: 1 1 auto;
-  font-size: 12.5px;
-  color: var(--cm-vert-pale);
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-.cm-apercu-barre { width: 100%; }
 
 /* Fiche page unique comme une page de livre : en-tete statut
    et X, hero face a gauche et identite a droite, champs
@@ -1559,11 +1740,39 @@ const IconesPartagees = (() => {
     revision:
       '<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
     filtres: '<path d="M4 5h16l-6 7v5l-4 2v-7z"/>',
-    // Arc antihoraire ouvert aux trois quarts, pointe detachee de la
-    // base : le modele de reinitialisation retenu dans l'explorateur.
+    // Curseurs du combo explorateur, chemins exacts du gabarit
+    // decode : deux rails, deux curseurs ronds decales.
+    curseurs:
+      '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/>' +
+      '<circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    // Tri des cartes statistiques, icones explorateur exactes :
+    // alpha croissant, etoile pour la moyenne decroissante. Le
+    // compte prend l'icone du domaine, livre ferme cote lectures,
+    // cartes cote Card Maker, parametre par le plugin.
+    "tri-alpha":
+      '<path d="M5 19V6l4 13M6.2 14h2.6M14 6h6l-6 7h6M14 18h6"/>',
+    "tri-moyenne":
+      '<path d="m12 3 2.7 5.6 6.1.8-4.4 4.2 1.1 6-5.5-2.9-5.5 2.9' +
+      ' 1.1-6L3.2 9.4l6.1-.8Z"/>',
+    "livre-ferme":
+      '<rect x="6" y="3" width="13" height="18" rx="2"/>' +
+      '<path d="M9.5 3v18"/>',
+    grille:
+      '<rect x="4" y="4" width="7" height="7" rx="1.5"/>' +
+      '<rect x="13" y="4" width="7" height="7" rx="1.5"/>' +
+      '<rect x="4" y="13" width="7" height="7" rx="1.5"/>' +
+      '<rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    liste:
+      '<path d="M9 6h11M9 12h11M9 18h11"/>' +
+      '<circle cx="4.5" cy="6" r="0.5" fill="currentColor"/>' +
+      '<circle cx="4.5" cy="12" r="0.5" fill="currentColor"/>' +
+      '<circle cx="4.5" cy="18" r="0.5" fill="currentColor"/>',
+    // Fleche de reinitialisation explorateur exacte, arc ouvert
+    // pointe en haut a gauche detachee de la base. L'ancien arc
+    // miroir du commun est corrige vers ce modele prouve au doigt.
     reinitialiser:
-      '<path d="M19.5 9.5A8 8 0 1 0 20 13"/>' +
-      '<path d="M20.5 3.5v5h-5"/>',
+      '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/>' +
+      '<path d="M4 4.2v4.4h4.4"/>',
     git:
       '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>' +
       '<circle cx="18" cy="8" r="3"/>' +
@@ -1712,7 +1921,74 @@ const FiltresPartages = (() => {
       activeFamilies, isActive, sansAccents };
   }
 
-  return { createEngine, sansAccents };
+  /*
+   * Tri des agregats d'une carte statistiques, logique pure
+   * testable en Node, patron explorateur : trois criteres
+   * combinables dans l'ordre touche, le premier touche est la
+   * priorite 1, le suivant departage, pastille 1 2 3 cote UI.
+   * Alpha croissant francais numerique sur le label affiche,
+   * compte decroissant, moyenne decroissante (etoile, comme le
+   * score explorateur), moyenne absente toujours en dernier.
+   * Aucun critere : ordre d'origine preserve, le plugin garde
+   * son ordre metier. Egalite complete : ordre d'origine.
+   */
+  const CRITERES_TRI = ["alpha", "compte", "moyenne"];
+
+  function basculerCritere(criteres, critere) {
+    const liste = (criteres || []).filter((c) =>
+      CRITERES_TRI.includes(c));
+    if (!CRITERES_TRI.includes(critere)) return liste;
+    return liste.includes(critere)
+      ? liste.filter((c) => c !== critere)
+      : liste.concat([critere]);
+  }
+
+  function labelAgregat(ligne) {
+    if (!ligne) return "";
+    if (ligne.label !== undefined && ligne.label !== null) {
+      return String(ligne.label);
+    }
+    if (ligne.nom !== undefined && ligne.nom !== null) {
+      return String(ligne.nom);
+    }
+    return String(ligne.valeur === undefined ? "" : ligne.valeur);
+  }
+
+  function trierAgregats(lignes, criteres) {
+    const actifs = (criteres || []).filter((c) =>
+      CRITERES_TRI.includes(c));
+    return (lignes || [])
+      .map((ligne, index) => ({ ligne, index }))
+      .sort((a, b) => {
+        for (const critere of actifs) {
+          let ecart = 0;
+          if (critere === "alpha") {
+            ecart = labelAgregat(a.ligne).localeCompare(
+              labelAgregat(b.ligne), "fr", { numeric: true });
+          } else if (critere === "compte") {
+            ecart = (Number(b.ligne.compte) || 0) -
+              (Number(a.ligne.compte) || 0);
+          } else if (critere === "moyenne") {
+            const ma = a.ligne.moyenne;
+            const mb = b.ligne.moyenne;
+            const va = ma === null || ma === undefined ||
+              !Number.isFinite(Number(ma)) ? null : Number(ma);
+            const vb = mb === null || mb === undefined ||
+              !Number.isFinite(Number(mb)) ? null : Number(mb);
+            if (va === null && vb === null) ecart = 0;
+            else if (va === null) ecart = 1;
+            else if (vb === null) ecart = -1;
+            else ecart = vb - va;
+          }
+          if (ecart !== 0) return ecart;
+        }
+        return a.index - b.index;
+      })
+      .map((entree) => entree.ligne);
+  }
+
+  return { createEngine, sansAccents, CRITERES_TRI,
+    basculerCritere, trierAgregats };
 })();
 
 
@@ -3180,7 +3456,10 @@ const ComposantsPartages = (() => {
     const node = h(doc, "button",
       "omc-btn" + (config.classe ? " " + config.classe : ""));
     node.type = "button";
-    if (config.icone) node.appendChild(spanIcone(doc, options, config.icone));
+    if (config.icone) {
+      node.appendChild(spanIcone(doc, options, config.icone,
+        config.tailleIcone));
+    }
     if (config.label) {
       node.appendChild(h(doc, "span", "omc-btn-label", config.label));
     }
@@ -3222,23 +3501,102 @@ const ComposantsPartages = (() => {
   }
 
   /*
-   * Rangee utilitaire bottom 92 : a gauche le groupe filtres
-   * (bouton Filtres avec badge familles actives, fleche de
-   * reinitialisation toujours visible quand les filtres sont
-   * la), a droite la pilule Git et X fusionnes. Chaque groupe
-   * est optionnel : options.filtres {ouvert, badge, actif,
-   * onToggle, onReset, resetActif, labels}, options.git
-   * {onClick, label}, options.fermer {onClick, label}.
-   * Une vue sans filtres passe filtres: null, la pilule Git et
-   * X reste a droite.
+   * Rangee utilitaire bottom 92 : a gauche le groupe filtres,
+   * a droite la pilule Git et X fusionnes, inchangee. Deux
+   * formes a gauche. Forme historique : bouton Filtres avec
+   * badge familles actives, fleche de reinitialisation a cote.
+   * Mode combo opt-in (filtres.combo), patron explorateur :
+   * pilule unique verre padding 3 rayon 999, cellules 44 par
+   * 40 filets 1 px, icones 19. Cellule 1 curseurs exacts,
+   * badge familles actives masque a zero. Cellule 2 icone du
+   * domaine non cliquable, pastille compte resultant toujours
+   * visible, zero compris. Cellule 3 fleche reinitialisation
+   * arc explorateur, desactivee opacite 0,48 si rien a
+   * reinitialiser. Cellule extra optionnelle (filtres.extra
+   * {icone, ariaLabel, actif, onClick}), par exemple bascule
+   * grille et liste, sans pousser la pilule Git et X.
+   * options.filtres {combo, ouvert, badge, compteResultant,
+   * iconeDomaine, resetActif, onToggle, onReset, extra},
+   * options.git {onClick, label}, options.fermer {onClick,
+   * label}. Une vue sans filtres passe filtres: null, la
+   * pilule Git et X reste a droite.
    */
+  function filetPilule(doc) {
+    const sep = h(doc, "span", "omc-pilule-separateur");
+    sep.setAttribute("aria-hidden", "true");
+    return sep;
+  }
+
   function rangeeUtilitaire(options) {
     const doc = docDe(options);
     const labels = options.labels || {};
     const rangee = h(doc, "div",
       "omc-utilitaire" + (options.classe ? " " + options.classe : ""));
     const gauche = h(doc, "div", "omc-utilitaire-gauche");
-    if (options.filtres) {
+    if (options.filtres && options.filtres.combo) {
+      const f = options.filtres;
+      const combo = h(doc, "div", "omc-pilule-verre omc-combo");
+      combo.setAttribute("role", "group");
+      combo.setAttribute("aria-label",
+        labels.groupeCombo || labels.filtres || "Filtres");
+      const curseurs = bouton(doc, options, {
+        classe: "omc-combo-cellule omc-btn-curseurs" +
+          (f.ouvert ? " actif" : ""),
+        icone: "curseurs",
+        tailleIcone: 19,
+        ariaLabel: labels.filtres || "Filtres",
+        titre: labels.filtres || "Filtres",
+        onClick: f.onToggle,
+      });
+      curseurs.setAttribute("aria-expanded", f.ouvert ? "true" : "false");
+      const b = badge(doc, f.badge);
+      if (b) curseurs.appendChild(b);
+      combo.appendChild(curseurs);
+      combo.appendChild(filetPilule(doc));
+      const centre = h(doc, "span",
+        "omc-combo-cellule omc-combo-centre");
+      centre.setAttribute("role", "img");
+      centre.setAttribute("aria-label",
+        (labels.compteResultant || "Résultats") + " : " +
+        (f.compteResultant === undefined || f.compteResultant === null
+          ? "" : f.compteResultant));
+      centre.appendChild(spanIcone(doc, options,
+        f.iconeDomaine || "cartes", 19));
+      if (f.compteResultant !== undefined &&
+          f.compteResultant !== null) {
+        centre.appendChild(h(doc, "span", "omc-combo-compte",
+          String(f.compteResultant)));
+      }
+      combo.appendChild(centre);
+      combo.appendChild(filetPilule(doc));
+      const reset = bouton(doc, options, {
+        classe: "omc-combo-cellule omc-btn-reinit" +
+          (f.resetActif ? " actif" : ""),
+        icone: "reinitialiser",
+        tailleIcone: 19,
+        ariaLabel: labels.reinitialiser || "Réinitialiser les filtres",
+        titre: labels.reinitialiser || "Réinitialiser les filtres",
+        disabled: !f.resetActif,
+        onClick: f.resetActif ? f.onReset : null,
+      });
+      combo.appendChild(reset);
+      if (f.extra) {
+        combo.appendChild(filetPilule(doc));
+        const extra = bouton(doc, options, {
+          classe: "omc-combo-cellule omc-combo-extra" +
+            (f.extra.actif ? " actif" : ""),
+          icone: f.extra.icone,
+          tailleIcone: 19,
+          ariaLabel: f.extra.ariaLabel || "",
+          titre: f.extra.ariaLabel || "",
+          onClick: f.extra.onClick,
+        });
+        extra.setAttribute("aria-pressed",
+          f.extra.actif ? "true" : "false");
+        combo.appendChild(extra);
+      }
+      gauche.appendChild(combo);
+    } else if (options.filtres) {
       const f = options.filtres;
       const btn = bouton(doc, options, {
         classe: "omc-pilule-verre omc-btn-filtres",
@@ -3278,9 +3636,7 @@ const ComposantsPartages = (() => {
         }));
       }
       if (options.git && options.fermer) {
-        const sep = h(doc, "span", "omc-pilule-separateur");
-        sep.setAttribute("aria-hidden", "true");
-        pilule.appendChild(sep);
+        pilule.appendChild(filetPilule(doc));
       }
       if (options.fermer) {
         pilule.appendChild(bouton(doc, options, {
@@ -3484,15 +3840,22 @@ const ComposantsPartages = (() => {
   /*
    * Rangee liste pleine largeur, pattern onglet Livres.
    * options : sur (petite ligne accent), titre complet, sous,
-   * meta, media (element deja construit, couverture ou face),
+   * meta (chaine) ou metaLignes [[segment, segment], [segment]]
+   * lignes fixes segmentees, media (element deja construit),
    * pastilles [{label, variante}], position (texte "3 sur 12"),
    * surlignee, onClick, ariaLabel. Aucun titre tronque, le
    * texte complet passe a la ligne.
    */
   function rangeeListe(options) {
     const doc = docDe(options);
+    const metaStructuree = Boolean(options.metaLignes &&
+      options.metaLignes.length);
     const row = h(doc, "button",
       "omc-rangee" + (options.surlignee ? " omc-rangee-surlignee" : "") +
+      (metaStructuree ? " omc-rangee-meta-large" : "") +
+      (options.position ? " omc-rangee-avec-position" : "") +
+      (options.media ? " omc-rangee-avec-media"
+        : " omc-rangee-sans-media") +
       (options.classe ? " " + options.classe : ""));
     row.type = "button";
     if (options.ariaLabel) row.setAttribute("aria-label", options.ariaLabel);
@@ -3509,23 +3872,197 @@ const ComposantsPartages = (() => {
     if (options.sous) {
       texte.appendChild(h(doc, "span", "omc-rangee-sous", options.sous));
     }
-    if (options.meta) {
+    row.appendChild(texte);
+    if (options.metaLignes && options.metaLignes.length) {
+      // Metadonnees en segments DOM structures, lignes fixes
+      // ordonnees par le plugin : separateur toujours colle a la
+      // fin du segment precedent, jamais en debut de ligne
+      // visuelle, le defaut des captures Cartes 1er janv. 2027.
+      // Segment : chaine, ou {texte, variante}.
+      const meta = h(doc, "span",
+        "omc-rangee-meta omc-rangee-meta-lignes");
+      for (const ligneMeta of options.metaLignes) {
+        const segments = (ligneMeta || []).filter((seg) =>
+          seg && (typeof seg !== "object" || seg.texte));
+        if (!segments.length) continue;
+        const ligneEl = h(doc, "span", "omc-rangee-meta-ligne");
+        segments.forEach((segment, index) => {
+          const objet = typeof segment === "object";
+          const seg = h(doc, "span", "omc-rangee-segment" +
+            (objet && segment.variante
+              ? " omc-rangee-segment-" + segment.variante : ""));
+          seg.appendChild(h(doc, "span", "omc-rangee-segment-texte",
+            objet ? segment.texte : String(segment)));
+          if (index < segments.length - 1) {
+            const sep = h(doc, "span", "omc-rangee-separateur", "·");
+            sep.setAttribute("aria-hidden", "true");
+            seg.appendChild(sep);
+          }
+          ligneEl.appendChild(seg);
+        });
+        meta.appendChild(ligneEl);
+      }
+      row.appendChild(meta);
+    } else if (options.meta) {
       texte.appendChild(h(doc, "span", "omc-rangee-meta", options.meta));
     }
-    row.appendChild(texte);
-    if ((options.pastilles && options.pastilles.length) || options.position) {
+    if (options.pastilles && options.pastilles.length) {
       const cote = h(doc, "span", "omc-rangee-pastilles");
-      for (const p of options.pastilles || []) {
+      for (const p of options.pastilles) {
         cote.appendChild(pastille(doc, p.label, p.variante));
-      }
-      if (options.position) {
-        cote.appendChild(h(doc, "span", "omc-rangee-position",
-          options.position));
       }
       row.appendChild(cote);
     }
+    if (options.position) {
+      row.appendChild(h(doc, "span", "omc-rangee-position",
+        options.position));
+    }
     if (options.onClick) row.addEventListener("click", options.onClick);
     return row;
+  }
+
+  /*
+   * Carte statistiques, patron Apercu explorateur : fond carte
+   * rayon 20 padding 17, en-tete titre 15 gras accent pale et
+   * trois boutons tri ronds 31 icone 17, rangees grille nom,
+   * compte gras, moyenne derriere une barre verticale CSS,
+   * piste fine ligne 1 px, barre hauteur 4 rayon 999 largeur
+   * proportionnelle au max de la section, point terminal 8.
+   * Ligne active : nom gras et barre accent2. Animation des
+   * barres a l'entree dans le champ, IntersectionObserver
+   * seuil 0,3, durees 840 et 580 ms, delai min(index, 9) fois
+   * 42 ms, mouvement reduit respecte en CSS. Sans observateur
+   * (tests Node), barres posees tout de suite.
+   * options : titre, lignes [{valeur, label, compte,
+   * moyenneTexte, suffixe, actif, dataset, ariaLabel, onClick}],
+   * criteres (ordre touche, priorite 1 2 3 en pastille),
+   * onBasculerCritere(critere), onReinitialiserTri (bouton
+   * seulement si un critere est actif), iconeCompte (domaine,
+   * defaut livre-ferme), labelsTri {alpha, compte, moyenne,
+   * reinitialiser}, classe. Le tri lui-meme est la logique
+   * pure de filtres.js, le plugin passe les lignes triees.
+   * Le suffixe petit apres la moyenne porte le denominateur
+   * quand seul un sous-ensemble a une valeur, sans lui la
+   * moyenne trompe.
+   */
+  function carteStatistiques(options) {
+    const doc = docDe(options);
+    const labels = options.labelsTri || {};
+    const criteres = options.criteres || [];
+    const section = h(doc, "section",
+      "omc-carte-stats" + (options.classe ? " " + options.classe : ""));
+    if (options.dataset) {
+      for (const cle of Object.keys(options.dataset)) {
+        section.dataset[cle] = String(options.dataset[cle]);
+      }
+    }
+    const tete = h(doc, "div", "omc-carte-stats-tete");
+    tete.appendChild(h(doc, "h3", "omc-carte-stats-titre",
+      options.titre || ""));
+    const tri = h(doc, "div", "omc-tri");
+    tri.setAttribute("role", "group");
+    tri.setAttribute("aria-label", labels.groupe || "Trier");
+    const definitions = [
+      ["alpha", "tri-alpha", labels.alpha || "Trier par nom"],
+      ["compte", options.iconeCompte || "livre-ferme",
+        labels.compte || "Trier par nombre"],
+      ["moyenne", "tri-moyenne", labels.moyenne || "Trier par moyenne"],
+    ];
+    for (const [critere, icone, label] of definitions) {
+      const rang = criteres.indexOf(critere);
+      const btn = bouton(doc, options, {
+        classe: "omc-tri-btn" + (rang >= 0 ? " actif" : ""),
+        icone,
+        tailleIcone: 17,
+        ariaLabel: label,
+        titre: label,
+        onClick: () => {
+          if (options.onBasculerCritere) {
+            options.onBasculerCritere(critere);
+          }
+        },
+      });
+      btn.dataset.critere = critere;
+      btn.setAttribute("data-critere", critere);
+      btn.setAttribute("aria-pressed", rang >= 0 ? "true" : "false");
+      if (rang >= 0) {
+        btn.appendChild(h(doc, "span", "omc-tri-priorite",
+          String(rang + 1)));
+      }
+      tri.appendChild(btn);
+    }
+    if (criteres.length && options.onReinitialiserTri) {
+      const reset = bouton(doc, options, {
+        classe: "omc-tri-btn omc-tri-reinit",
+        icone: "reinitialiser",
+        tailleIcone: 15,
+        ariaLabel: labels.reinitialiser || "Réinitialiser le tri",
+        titre: labels.reinitialiser || "Réinitialiser le tri",
+        onClick: options.onReinitialiserTri,
+      });
+      tri.appendChild(reset);
+    }
+    tete.appendChild(tri);
+    section.appendChild(tete);
+    const lignes = options.lignes || [];
+    const max = lignes.reduce((m, ligne) =>
+      Math.max(m, Number(ligne.compte) || 0), 0);
+    const pistes = [];
+    lignes.forEach((ligne, index) => {
+      const row = h(doc, "button", "omc-stat-rangee" +
+        (ligne.actif ? " omc-stat-rangee-active" : ""));
+      row.type = "button";
+      if (ligne.dataset) {
+        for (const cle of Object.keys(ligne.dataset)) {
+          row.dataset[cle] = String(ligne.dataset[cle]);
+        }
+      }
+      row.setAttribute("aria-pressed", ligne.actif ? "true" : "false");
+      if (ligne.ariaLabel) row.setAttribute("aria-label", ligne.ariaLabel);
+      row.appendChild(h(doc, "span", "omc-stat-nom",
+        ligne.label === undefined ? String(ligne.valeur || "")
+          : String(ligne.label)));
+      row.appendChild(h(doc, "span", "omc-stat-compte",
+        String(ligne.compte)));
+      const moyenne = h(doc, "span", "omc-stat-moyenne");
+      moyenne.appendChild(h(doc, "span", "omc-stat-moyenne-valeur",
+        ligne.moyenneTexte === undefined || ligne.moyenneTexte === null
+          ? "" : String(ligne.moyenneTexte)));
+      if (ligne.suffixe) {
+        moyenne.appendChild(h(doc, "span", "omc-stat-suffixe",
+          String(ligne.suffixe)));
+      }
+      row.appendChild(moyenne);
+      const piste = h(doc, "span", "omc-stat-piste");
+      const largeur = max > 0
+        ? Math.max(2, Math.round(1000 * (Number(ligne.compte) || 0) / max) / 10)
+        : 2;
+      piste.style.setProperty("--omc-stat-largeur", largeur + "%");
+      piste.style.setProperty("--omc-stat-delai",
+        String(Math.min(index, 9) * 42) + "ms");
+      piste.appendChild(h(doc, "span", "omc-stat-barre"));
+      piste.appendChild(h(doc, "span", "omc-stat-point"));
+      row.appendChild(piste);
+      pistes.push(piste);
+      if (ligne.onClick) row.addEventListener("click", ligne.onClick);
+      section.appendChild(row);
+    });
+    const win = doc && doc.defaultView;
+    if (win && typeof win.IntersectionObserver === "function") {
+      const observateur = new win.IntersectionObserver((entrees) => {
+        for (const entree of entrees) {
+          if (!entree.isIntersecting) continue;
+          entree.target.classList.add("omc-stat-visible");
+          observateur.unobserve(entree.target);
+        }
+      }, { threshold: 0.3 });
+      for (const piste of pistes) observateur.observe(piste);
+    } else {
+      for (const piste of pistes) {
+        piste.classList.add("omc-stat-visible");
+      }
+    }
+    return section;
   }
 
   /*
@@ -3630,7 +4167,8 @@ const ComposantsPartages = (() => {
 
   return {
     dock, rangeeUtilitaire, panneauFiltres, chips, segmente,
-    rangeeListe, fiche, barreActions, entete, bouton, pastille,
+    rangeeListe, carteStatistiques, fiche, barreActions, entete,
+    bouton, pastille,
     badge, gardeFocus,
   };
 })();
@@ -7233,18 +7771,27 @@ function statsPoints(cards) {
   };
 }
 
-// Resume Apercu : nombre de cartes, barre verticale, cout
-// moyen en points d'action, virgule francaise, aucun signe de
-// dollar. Denominateur honnete quand seul un sous-ensemble a
-// des points, aucun point dit tel quel.
+// Resume Apercu compresse, demande 1er janv. 2027 : nombre,
+// barre verticale, moyenne en points d'action, virgule
+// francaise, aucun signe de dollar, aucun mot en trop.
+// Denominateur en petit entre parentheses quand seul un
+// sous-ensemble a des points, sans lui la moyenne trompe.
+// Aucun point dit "aucun", jamais zero invente.
+function moyenneApercu(total, stats) {
+  if (!stats || !stats.n || stats.moyenne === null ||
+      stats.moyenne === undefined) {
+    return { texte: "aucun", suffixe: "" };
+  }
+  return {
+    texte: stats.moyenne.toFixed(2).replace(".", ","),
+    suffixe: stats.n === total ? "" : "(" + stats.n + ")",
+  };
+}
+
 function formatResumeCout(total, stats) {
-  const cartes = total + (total === 1 ? " carte" : " cartes");
-  if (!stats || !stats.n) return cartes + " | coût moyen : aucun point";
-  const moyenne = stats.moyenne.toFixed(2).replace(".", ",");
-  const base = cartes + " | coût moyen " + moyenne;
-  return stats.n === total
-    ? base
-    : base + " (" + stats.n + " avec points)";
+  const moyenne = moyenneApercu(total, stats);
+  return total + " | " + moyenne.texte +
+    (moyenne.suffixe ? " " + moyenne.suffixe : "");
 }
 
 const moteurFiltres = FiltresPartages.createEngine(FAMILLES_FILTRES, texteRechercheCarte);
@@ -8043,6 +8590,10 @@ function h(tag, className, text) {
       this.surlignePath = null;
       this.brouillon = {}; // champs du formulaire de la page unique
       this.vueCartes = "liste"; // rangees par defaut, grille secondaire
+      // Tri des sections Apercu, par section, memoire de session
+      // seulement, aucune persistance : criteres dans l'ordre
+      // touche, priorite 1 2 3, patron explorateur.
+      this.trisApercu = {};
       this.animerVue = true; // entree de vue au premier affichage
       // Question dans le chat : null vaut la plus recente pas
       // repondue, derniere ouverte dans l'ordre de la note.
@@ -8349,11 +8900,19 @@ function h(tag, className, text) {
       const famillesActives = moteurFiltres.activeFamilies(this.filters).length +
         (this.filters.search ? 1 : 0);
 
+      // Combo explorateur partout sauf En cours, aucune barre
+      // la : curseurs, icone cartes et compte resultant au
+      // centre, fleche de reinitialisation. En Cartes, cellule
+      // extra grille et liste dans la meme pilule, Git et X
+      // inchanges a droite.
       const utilitaire = ComposantsPartages.rangeeUtilitaire({
         document, icone: iconePartagee,
         filtres: this.onglet === "en-cours" ? null : {
+          combo: true,
           ouvert: this.panneauFiltres,
           badge: famillesActives,
+          compteResultant: filtrees,
+          iconeDomaine: "cartes",
           resetActif: famillesActives > 0,
           onToggle: () => {
             this.panneauFiltres = !this.panneauFiltres;
@@ -8363,6 +8922,16 @@ function h(tag, className, text) {
             this.filters = emptyFilters();
             this.render();
           },
+          extra: this.onglet === "cartes" ? {
+            icone: this.vueCartes === "liste" ? "grille" : "liste",
+            ariaLabel: this.vueCartes === "liste" ? "Grille" : "Liste",
+            actif: this.vueCartes === "grille",
+            onClick: () => {
+              this.vueCartes =
+                this.vueCartes === "liste" ? "grille" : "liste";
+              this.render();
+            },
+          } : null,
         },
         git: { onClick: () => this.env.intention("panneau-git", {}) },
         fermer: {
@@ -8370,22 +8939,6 @@ function h(tag, className, text) {
           onClick: () => this.env.intention("fermer", {}),
         },
       });
-      if (this.onglet === "cartes") {
-        // Bascule liste et grille, metier cartes, ajoutee au
-        // groupe de gauche de la rangee partagee.
-        const bascule = button("omc-pilule-verre cm-btn-vue-cartes",
-          this.vueCartes === "liste" ? "Grille" : "Liste", () => {
-            this.vueCartes = this.vueCartes === "liste" ? "grille" : "liste";
-            this.render();
-          });
-        bascule.setAttribute("aria-pressed",
-          this.vueCartes === "grille" ? "true" : "false");
-        bascule.setAttribute("aria-label",
-          this.vueCartes === "liste"
-            ? "Grille" : "Liste");
-        utilitaire.querySelector(".omc-utilitaire-gauche")
-          .appendChild(bascule);
-      }
       shell.appendChild(utilitaire);
 
       if (this.panneauFiltres && this.onglet !== "en-cours") {
@@ -8401,9 +8954,7 @@ function h(tag, className, text) {
           label: onglet.label,
           icon: onglet.icon,
           badge: onglet.key === "en-cours"
-            ? fileEnCours(this.cards).length
-            : onglet.key === "cartes" && famillesActives > 0
-              ? filtrees : 0,
+            ? fileEnCours(this.cards).length : 0,
         })),
         onChange: (key) => this.changerOnglet(key),
       }));
@@ -8568,20 +9119,26 @@ function h(tag, className, text) {
       return slot;
     }
 
-    // Metadonnees utiles d'une rangee, champs reels seulement.
-    metaCarte(card) {
+    // Metadonnees d'une rangee en lignes fixes ordonnees,
+    // segments DOM du commun, jamais de point median en debut
+    // de ligne, captures 1er janv. 2027. Ligne 1 set, forme,
+    // age. Ligne 2 chantier, cout dollar si present, PA en
+    // accent, caracteristique. Champs reels seulement.
+    metaLignesCarte(card) {
       const cout = coutCarte(card);
+      const pa = card.points_action !== undefined &&
+        card.points_action !== null && card.points_action !== ""
+        ? { texte: card.points_action + " PA", variante: "accent" }
+        : null;
       return [
-        card.set,
-        FORMES_LABELS[card.forme] || card.forme,
-        card.age !== "" && card.age != null ? "âge " + card.age : null,
-        chantiersDerives(card).join(", ") || null,
-        cout !== null ? "coût " + cout + " $" : null,
-        card.points_action !== undefined && card.points_action !== null &&
-          card.points_action !== ""
-          ? card.points_action + " PA" : null,
-        caracteristiques(card).join(", ") || null,
-      ].filter(Boolean).join(" · ");
+        [card.set, FORMES_LABELS[card.forme] || card.forme,
+          card.age !== "" && card.age != null
+            ? "âge " + card.age : null],
+        [chantiersDerives(card).join(", ") || null,
+          cout !== null ? cout + " $" : null, pa,
+          caracteristiques(card).join(", ") || null],
+      ].map((ligne) => ligne.filter(Boolean))
+        .filter((ligne) => ligne.length);
     }
 
     // Une ligne par carte, rangee liste du module composants
@@ -8610,7 +9167,7 @@ function h(tag, className, text) {
         mediaHauteur: "112px",
         sur: card.id || card.path,
         titre: card.nom || card.titre || "",
-        meta: this.metaCarte(card),
+        metaLignes: this.metaLignesCarte(card),
         pastilles,
         position: position || null,
         ariaLabel: card.nom || card.id || card.path,
@@ -8631,7 +9188,7 @@ function h(tag, className, text) {
       const counts = counters(this.cards);
       const file = fileEnCours(this.cards);
       this.entete(shell, "En cours",
-        counts.aReviser + " à réviser · " + counts.avecQuestions +
+        counts.aReviser + " à réviser · " + counts.questions +
         " questions · " + file.length + "/" + counts.total);
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
@@ -8655,7 +9212,7 @@ function h(tag, className, text) {
     renderCartes(shell) {
       const filtrees = this.filteredCards();
       this.entete(shell, "Cartes",
-        filtrees.length + "/" + this.cards.length + " cartes");
+        filtrees.length + "/" + this.cards.length);
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
         body.appendChild(h("div", "omc-vide",
@@ -8706,7 +9263,8 @@ function h(tag, className, text) {
     // l'Apercu.
     renderSets(shell) {
       const sets = setsResume(this.cards);
-      this.entete(shell, "Sets", sets.length + " sets · " + this.cards.length + " cartes");
+      this.entete(shell, "Sets",
+        sets.length + " sets · " + this.cards.length);
       const body = h("div", "omc-liste");
       if (!sets.length) body.appendChild(h("div", "omc-vide", "Aucun set"));
       for (const set of sets) {
@@ -8741,24 +9299,25 @@ function h(tag, className, text) {
       shell.appendChild(body);
     }
 
-    // -- Vue Apercu : comme les livres, par regroupement le
-    // nombre de cartes et le cout moyen en points d'action,
+    // -- Vue Apercu : carte statistiques commune par
+    // regroupement, nombre et moyenne en points d'action,
+    // tri combinable par section comme l'explorateur,
     // recalcules selon les filtres actifs. Toucher une rangee
     // pose ou retire le filtre de sa famille sans changer
-    // d'onglet, rangee active visible.
+    // d'onglet, rangee active visible en vert foret.
     renderApercu(shell) {
       const filtrees = applyFilters(this.cards, this.filters);
       const counts = counters(filtrees);
       this.entete(shell, "Aperçu",
-        filtrees.length + "/" + this.cards.length + " cartes");
+        filtrees.length + "/" + this.cards.length);
       const body = h("div", "omc-liste");
       const resume = h("section", "cm-apercu-resume");
       const tuiles = [
-        [String(counts.total), "cartes"],
+        [String(counts.total), ""],
         [String(counts.aReviser), "à réviser"],
         [String(counts.approuvees), "approuvées"],
-        [String(counts.questions), "questions, " +
-          counts.avecQuestions + " cartes"],
+        [String(counts.questions),
+          "questions · " + counts.avecQuestions],
       ];
       for (const [valeur, label] of tuiles) {
         const tuile = h("div", "cm-apercu-tuile");
@@ -8766,7 +9325,7 @@ function h(tag, className, text) {
         tuile.appendChild(h("span", "cm-apercu-tuile-label", label));
         resume.appendChild(tuile);
       }
-      resume.appendChild(h("div", "cm-apercu-cout-global",
+      resume.appendChild(h("div", "cm-apercu-global",
         formatResumeCout(filtrees.length, statsPoints(filtrees))));
       body.appendChild(resume);
       const agregats = agregations(filtrees);
@@ -8782,41 +9341,45 @@ function h(tag, className, text) {
       ];
       for (const [key, label] of sections) {
         const famille = FAMILLES_FILTRES.find((f) => f.key === key);
-        const section = h("section", "cm-apercu-section");
-        section.appendChild(h("h3", "cm-section-title", label));
-        for (const ligne of agregats[key].filter((l) => l.compte > 0)) {
-          const actif = (this.filters[key] || []).length === 1 &&
-            String(this.filters[key][0]) === String(ligne.valeur);
-          const row = h("button", "cm-apercu-rangee" +
-            (actif ? " cm-apercu-rangee-active" : ""));
-          row.type = "button";
-          row.dataset.famille = key;
-          row.dataset.valeur = String(ligne.valeur);
-          row.setAttribute("aria-pressed", actif ? "true" : "false");
-          const nom = (famille.labels && famille.labels[ligne.valeur]) ||
-            (key === "age" && ligne.valeur !== "sans"
-              ? "Âge " + ligne.valeur : ligne.valeur);
-          const tete = h("span", "cm-apercu-tete");
-          tete.appendChild(h("span", "cm-apercu-nom", nom));
-          tete.appendChild(h("span", "cm-apercu-resume-ligne",
-            formatResumeCout(ligne.compte,
-              { n: ligne.pointsN, moyenne: ligne.coutMoyen })));
-          row.appendChild(tete);
-          const barre = h("span", "cm-barre cm-apercu-barre");
-          const remplissage = h("span",
-            "cm-barre-remplissage " +
-            (key === "statut" && ligne.valeur === "approuvee"
-              ? "cm-barre-verte" : "cm-barre-orange"));
-          const proportion = ligne.denominateur
-            ? Math.min(100, Math.round(100 * ligne.compte / ligne.denominateur)) : 0;
-          remplissage.style.width = proportion + "%";
-          barre.appendChild(remplissage);
-          row.appendChild(barre);
-          row.addEventListener("click", () =>
-            this.basculerFiltreApercu(key, ligne.valeur));
-          section.appendChild(row);
-        }
-        body.appendChild(section);
+        const criteres = this.trisApercu[key] || [];
+        const lignes = agregats[key]
+          .filter((ligne) => ligne.compte > 0)
+          .map((ligne) => {
+            const nom = (famille.labels &&
+              famille.labels[ligne.valeur]) ||
+              (key === "age" && ligne.valeur !== "sans"
+                ? "Âge " + ligne.valeur : ligne.valeur);
+            const moyenne = moyenneApercu(ligne.compte,
+              { n: ligne.pointsN, moyenne: ligne.coutMoyen });
+            return {
+              valeur: ligne.valeur,
+              label: nom,
+              compte: ligne.compte,
+              moyenne: ligne.coutMoyen,
+              moyenneTexte: moyenne.texte,
+              suffixe: moyenne.suffixe,
+              actif: (this.filters[key] || []).length === 1 &&
+                String(this.filters[key][0]) === String(ligne.valeur),
+              dataset: { famille: key, valeur: String(ligne.valeur) },
+              onClick: () => this.basculerFiltreApercu(key, ligne.valeur),
+            };
+          });
+        body.appendChild(ComposantsPartages.carteStatistiques({
+          document, icone: iconePartagee,
+          titre: label,
+          iconeCompte: "cartes",
+          criteres,
+          onBasculerCritere: (critere) => {
+            this.trisApercu[key] =
+              FiltresPartages.basculerCritere(criteres, critere);
+            this.render();
+          },
+          onReinitialiserTri: () => {
+            this.trisApercu[key] = [];
+            this.render();
+          },
+          lignes: FiltresPartages.trierAgregats(lignes, criteres),
+        }));
       }
       shell.appendChild(body);
     }

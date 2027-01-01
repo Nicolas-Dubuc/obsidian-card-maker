@@ -137,8 +137,9 @@ ok(mainSource.includes("questions ouvertes comprises") &&
 ok(stylesSource.includes("position: fixed;") &&
   stylesSource.includes("inset: 0;") &&
   stylesSource.includes(".cm-set-rangee") &&
-  stylesSource.includes(".cm-apercu-rangee-active"),
-  "shell fixe, sets compact, apercu actif");
+  stylesSource.includes(".omc-stat-rangee-active") &&
+  !stylesSource.includes(".cm-apercu-rangee"),
+  "shell fixe, sets compact, apercu carte commune");
 ok(!stylesSource.includes("text-align: inherit") &&
   !stylesSource.includes("justify-content: inherit"),
   "reset hote sans alignement inherit, boutons centres");
@@ -183,6 +184,30 @@ ok(partages && partages.ComposantsPartages &&
   typeof partages.ComposantsPartages.rangeeListe === "function" &&
   typeof partages.ComposantsPartages.fiche === "function",
   "composants partages consommes");
+// 0.6.4 convergence explorateur : combo, carte statistiques,
+// tri pur, meta segmentees consommes du commun, aucun local.
+ok(typeof partages.ComposantsPartages.carteStatistiques ===
+  "function" && mainSource.includes("carteStatistiques") &&
+  mainSource.includes("combo: true") &&
+  mainSource.includes("compteResultant") &&
+  mainSource.includes("metaLignesCarte") &&
+  !mainSource.includes("cm-btn-vue-cartes") &&
+  !mainSource.includes("cm-apercu-rangee"),
+  "combo carte stats meta segmentees du commun, zero local");
+ok(typeof partages.FiltresPartages.trierAgregats === "function" &&
+  typeof partages.FiltresPartages.basculerCritere === "function" &&
+  mainSource.includes("trisApercu"),
+  "tri sections logique pure commune, etat session");
+ok(stylesSource.includes(".omc-combo-cellule") &&
+  stylesSource.includes(".omc-carte-stats") &&
+  stylesSource.includes(".omc-rangee-meta-lignes") &&
+  stylesSource.includes("width: 44px") &&
+  !stylesSource.includes(".cm-apercu-section"),
+  "styles combo carte stats meta dans commun.css");
+ok(!mainSource.includes("coût moyen") &&
+  !mainSource.includes('" cartes"') &&
+  !mainSource.includes("+ \" cartes\""),
+  "aucun mot cout moyen ni cartes en resume dans le bundle");
 ok(typeof partages.ChatPartage.createBarreChat === "function" &&
   partages.ChatPartage.decisionEntree({ value: "x", mode: null }) === "envoi",
   "chat partage consomme");
@@ -318,17 +343,21 @@ ok(Math.abs(statsGlobales.moyenne -
     avecPoints.length) < 1e-9,
   "points moyenne exacte");
 ok(internals.formatResumeCout(cards.length, statsGlobales) ===
-  "14 cartes | coût moyen 2,22 (9 avec points)",
-  "resume global exact, denominateur honnete");
+  "14 | 2,22 (9)",
+  "resume global compresse exact, denominateur honnete");
 ok(internals.formatResumeCout(16, { n: 16, moyenne: 2.08 }) ===
-  "16 cartes | coût moyen 2,08", "resume complet sans denominateur");
+  "16 | 2,08", "resume complet sans denominateur");
+ok(internals.formatResumeCout(78, { n: 65, moyenne: 2.03 }) ===
+  "78 | 2,03 (65)", "resume exemple Nicolas 1er janv. 2027");
 ok(internals.formatResumeCout(16, { n: 12, moyenne: 2.08 }) ===
-  "16 cartes | coût moyen 2,08 (12 avec points)",
-  "resume sous-ensemble avec points");
+  "16 | 2,08 (12)", "resume sous-ensemble denominateur petit");
 ok(internals.formatResumeCout(24, { n: 0, moyenne: null }) ===
-  "24 cartes | coût moyen : aucun point", "resume aucun point dit");
+  "24 | aucun", "resume aucun point dit sans zero invente");
 ok(internals.formatResumeCout(1, { n: 1, moyenne: 3 }) ===
-  "1 carte | coût moyen 3,00", "resume singulier");
+  "1 | 3,00", "resume singulier compresse");
+ok(internals.moyenneApercu(78, { n: 65, moyenne: 2.03 }).suffixe ===
+  "(65)" && internals.moyenneApercu(78, { n: 78, moyenne: 2.03 })
+  .suffixe === "", "moyenne suffixe denominateur sous-ensemble seul");
 ok(internals.pointsCarte({ points_action: 0 }) === 0,
   "zero point est une vraie valeur");
 ok(internals.pointsCarte({}) === null &&
@@ -349,8 +378,10 @@ for (const key of familles) {
     const resume = internals.formatResumeCout(ligne.compte,
       { n: ligne.pointsN, moyenne: ligne.coutMoyen });
     ok(!resume.includes("$"), "apercu sans dollar " + key + " " + ligne.valeur);
-    ok(resume.startsWith(ligne.compte + " carte"),
-      "apercu nombre de cartes " + key + " " + ligne.valeur);
+    ok(resume.startsWith(ligne.compte + " | ") &&
+      !/cartes|coût moyen|filtre/.test(resume),
+      "apercu nombre compresse sans mot en trop " + key + " " +
+      ligne.valeur);
   }
 }
 const ligneEmploye = agregats.forme.find((l) => l.valeur === "employe");
@@ -358,13 +389,13 @@ ok(ligneEmploye.pointsN === 0 && ligneEmploye.coutMoyen === null,
   "forme employe aucun point, cout employe ignore");
 ok(internals.formatResumeCout(ligneEmploye.compte,
   { n: ligneEmploye.pointsN, moyenne: ligneEmploye.coutMoyen }) ===
-  "3 cartes | coût moyen : aucun point", "employes resume aucun point");
+  "3 | aucun", "employes resume aucun point");
 const ligneEvenement = agregats.forme.find((l) => l.valeur === "evenement");
 ok(ligneEvenement.pointsN === ligneEvenement.compte,
   "forme evenement points complets");
 ok(internals.formatResumeCout(ligneEvenement.compte,
   { n: ligneEvenement.pointsN, moyenne: ligneEvenement.coutMoyen }) ===
-  "4 cartes | coût moyen 2,00", "evenements resume exact");
+  "4 | 2,00", "evenements resume exact");
 const ligneCout = agregats.cout.find((l) => l.valeur === "3");
 ok(ligneCout && ligneCout.pointsN === 0,
   "famille cout affiche aussi les points, aucun point ici");

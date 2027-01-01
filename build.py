@@ -138,7 +138,7 @@ def construire():
         "  coutCarte,\n"
         "  pointsCarte,\n"
         "  statsPoints,\n"
-        "  formatResumeCout,\n"
+        "  formatResumeCout, moyenneApercu,\n"
         "  buildReponseQuestion,\n"
         "  retirerBlocExact,\n"
         "  annulerReponseQuestion,\n"

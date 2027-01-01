@@ -2,8 +2,8 @@
 
 Card Maker is an Obsidian plugin for people who design cards as Markdown
 notes, one note per card. Four tabs in a bottom glass dock organize the
-work: Aperçu (statistics by grouping, card count and average cost in
-action points, tapping a row filters in place), Cartes (one row
+work: Aperçu (statistics by grouping, count and average in action
+points, sortable categories, tapping a row filters in place), Cartes (one row
 per card with the card face as thumbnail, grid as a secondary view),
 Sets (progress per set) and En cours (cards to review plus cards with
 pending questions, no duplicates, rightmost and the opening view).
