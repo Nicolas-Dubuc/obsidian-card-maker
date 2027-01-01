@@ -409,22 +409,18 @@ async function applyAssetFonts(fonts, env) {
 
 function assetsStateLabel(state) {
   if (!state || state.status === "inconnu") {
-    return "Assets pas encore chargés.";
+    return "Non chargés";
   }
   const folder = state.folder || DEFAULT_SETTINGS.assetsFolder;
   if (state.status === "ok" || state.status === "partial") {
-    let label =
-      "Assets chargés depuis " + folder + " : " + state.fontCount +
-      " polices, " + state.iconCount + " icônes.";
+    let label = folder + " : " + state.fontCount +
+      " polices, " + state.iconCount + " icônes";
     if (state.status === "partial" && state.errors.length) {
-      label += " Manquants : " + state.errors.join(" ; ") + ".";
+      label += ". Manquants : " + state.errors.join(" ; ");
     }
     return label;
   }
-  return (
-    "Assets en repli, rendu générique conservé. Manifeste absent ou " +
-    "illisible dans " + folder + "."
-  );
+  return "Repli générique, manifeste absent ou illisible : " + folder;
 }
 
 // ---------------------------------------------------------------------------
@@ -1289,7 +1285,7 @@ function suggestionsIcones(assetsState) {
       cible: jetonIcone(cle, nom),
       titre: nom,
       detail: jetonIcone(cle, nom) +
-        (inner ? "" : ", repli générique, assets non chargés"),
+        (inner ? "" : ", repli"),
       cle: AutocompletePartage.normaliserRecherche(nom + " " + cle),
       apercuHtml: inner
         ? '<svg viewBox="0 0 100 100" aria-hidden="true">' +
@@ -1527,11 +1523,10 @@ function buildSheetHtml(core, cards, title, assets) {
     '<div class="cm-sheet-grid">',
     faces,
     "</div>",
-    '<p class="cm-sheet-note">Planche générée depuis le même arbre que la fiche. ' +
-      "Vérifier l'échelle réelle et les marges de l'imprimante avant tout tirage définitif : " +
-      "ce fichier ne garantit ni le fond perdu ni la taille physique exacte.</p>",
+    '<p class="cm-sheet-note">Vérifier échelle et marges avant ' +
+      "tirage : taille physique non garantie.</p>",
     licenses.length
-      ? '<details class="cm-sheet-licenses"><summary>Licences des polices embarquées</summary>' +
+      ? '<details class="cm-sheet-licenses"><summary>Licences polices</summary>' +
         licenses.map((entry) =>
           "<h2>" + escapeHtml(entry.file) + "</h2><pre>" +
           escapeHtml(entry.text) + "</pre>").join("\n") + "</details>"
@@ -1726,6 +1721,9 @@ function createPlugin(CoreInput, obsidianInput) {
     }
 
     surGeometrieClavier(geometrie) {
+      /* Reference clavier du handshake pret conservee, la
+         barre chat la recoit a sa creation. */
+      this.env.geometrieClavier = geometrie;
       if (this.barreChat && this.barreChat.surGeometrie) {
         this.barreChat.surGeometrie(geometrie);
       }
@@ -1814,7 +1812,7 @@ function createPlugin(CoreInput, obsidianInput) {
           this.render();
         }
       } else {
-        this.env.notice("Card Maker : lecture impossible. " +
+        this.env.notice("Lecture impossible : " +
           ((resultat && resultat.message) || ""));
         this.render();
       }
@@ -1935,7 +1933,7 @@ function createPlugin(CoreInput, obsidianInput) {
         },
         git: { onClick: () => this.env.intention("panneau-git", {}) },
         fermer: {
-          label: "Fermer Card Maker",
+          label: "Fermer",
           onClick: () => this.env.intention("fermer", {}),
         },
       });
@@ -1951,8 +1949,7 @@ function createPlugin(CoreInput, obsidianInput) {
           this.vueCartes === "grille" ? "true" : "false");
         bascule.setAttribute("aria-label",
           this.vueCartes === "liste"
-            ? "Afficher les cartes en grille"
-            : "Afficher les cartes en liste");
+            ? "Grille" : "Liste");
         utilitaire.querySelector(".omc-utilitaire-gauche")
           .appendChild(bascule);
       }
@@ -1964,7 +1961,7 @@ function createPlugin(CoreInput, obsidianInput) {
 
       shell.appendChild(ComposantsPartages.dock({
         document, icone: iconePartagee,
-        ariaLabel: "Vues Card Maker",
+        ariaLabel: "Vues",
         actif: this.onglet,
         onglets: ONGLETS.map((onglet) => ({
           key: onglet.key,
@@ -1997,7 +1994,7 @@ function createPlugin(CoreInput, obsidianInput) {
       const filtrees = applyFilters(this.cards, this.filters).length;
       const familles = [{
         key: "tri",
-        label: "Tri des cartes",
+        label: "Tri",
         valeurs: TRIS.map((tri) => ({
           valeur: tri.value,
           label: tri.label,
@@ -2032,13 +2029,13 @@ function createPlugin(CoreInput, obsidianInput) {
         document, icone: iconePartagee,
         recherche: {
           valeur: this.filters.search,
-          placeholder: "Nom, id, texte, tag, questions",
+          placeholder: "Rechercher",
           onInput: (valeur) => {
             this.filters.search = valeur;
             this.majPanneauEtListe();
           },
         },
-        compte: filtrees + " sur " + this.cards.length + " cartes",
+        compte: filtrees + "/" + this.cards.length,
         familles,
         actions: [
           { label: "Réinitialiser", icone: "reinitialiser",
@@ -2183,7 +2180,7 @@ function createPlugin(CoreInput, obsidianInput) {
         meta: this.metaCarte(card),
         pastilles,
         position: position || null,
-        ariaLabel: "Ouvrir " + (card.nom || card.id || card.path),
+        ariaLabel: card.nom || card.id || card.path,
         onClick: () => this.ouvrirFiche(card.path, liste),
       });
       row.dataset.path = card.path;
@@ -2202,22 +2199,20 @@ function createPlugin(CoreInput, obsidianInput) {
       const file = fileEnCours(this.cards);
       this.entete(shell, "En cours",
         counts.aReviser + " à réviser · " + counts.avecQuestions +
-        " avec questions pending · " + file.length + " en cours sur " +
-        counts.total + ", sans doublon");
+        " questions · " + file.length + "/" + counts.total);
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
         body.appendChild(h("div", "omc-vide",
-          "Aucune carte dans le dossier « " + this.env.settings.cardsFolder +
-          " ». Vérifiez le dossier dans les réglages."));
+          "Aucune carte : " + this.env.settings.cardsFolder));
       } else if (file.length === 0) {
         body.appendChild(h("div", "omc-vide",
-          "Rien en cours : aucune carte à réviser, aucune question pending."));
+          "Rien en cours"));
       }
       const observateur = this.creerObservateurFaces();
       const contexte = { type: "file", liste: file.map((c) => c.path) };
       file.forEach((card, index) => {
         body.appendChild(this.rangeeCarte(card, observateur,
-          (index + 1) + " sur " + file.length, contexte));
+          (index + 1) + "/" + file.length, contexte));
       });
       shell.appendChild(body);
     }
@@ -2227,15 +2222,13 @@ function createPlugin(CoreInput, obsidianInput) {
     renderCartes(shell) {
       const filtrees = this.filteredCards();
       this.entete(shell, "Cartes",
-        filtrees.length + " sur " + this.cards.length + " cartes · " +
-        (this.vueCartes === "liste" ? "liste" : "grille"));
+        filtrees.length + "/" + this.cards.length + " cartes");
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
         body.appendChild(h("div", "omc-vide",
-          "Aucune carte dans le dossier « " + this.env.settings.cardsFolder +
-          " ». Vérifiez le dossier dans les réglages."));
+          "Aucune carte : " + this.env.settings.cardsFolder));
       } else if (filtrees.length === 0) {
-        body.appendChild(h("div", "omc-vide", "Aucune carte ne correspond aux filtres."));
+        body.appendChild(h("div", "omc-vide", "Aucune carte"));
       }
       const observateur = this.creerObservateurFaces();
       const contexte = { type: "filtre", liste: filtrees.map((c) => c.path) };
@@ -2252,7 +2245,7 @@ function createPlugin(CoreInput, obsidianInput) {
           (card.path === this.surlignePath ? " cm-rangee-surlignee" : ""));
         item.type = "button";
         item.dataset.path = card.path;
-        item.setAttribute("aria-label", "Ouvrir " + (card.nom || card.id || card.path));
+        item.setAttribute("aria-label", card.nom || card.id || card.path);
         item.appendChild(this.slotFace(card, "cm-face-slot", observateur));
         const caption = h("span", "cm-caption");
         caption.appendChild(h("span", "cm-caption-id", card.id || ""));
@@ -2282,7 +2275,7 @@ function createPlugin(CoreInput, obsidianInput) {
       const sets = setsResume(this.cards);
       this.entete(shell, "Sets", sets.length + " sets · " + this.cards.length + " cartes");
       const body = h("div", "omc-liste");
-      if (!sets.length) body.appendChild(h("div", "omc-vide", "Aucun set dans les cartes lues."));
+      if (!sets.length) body.appendChild(h("div", "omc-vide", "Aucun set"));
       for (const set of sets) {
         const formes = Object.entries(set.formes)
           .sort((a, b) => Object.keys(FORMES_LABELS).indexOf(a[0]) -
@@ -2292,12 +2285,11 @@ function createPlugin(CoreInput, obsidianInput) {
         const rangee = h("button", "cm-set-rangee");
         rangee.type = "button";
         rangee.dataset.set = set.nom;
-        rangee.setAttribute("aria-label",
-          "Ouvrir le set " + set.nom + " dans Cartes");
+        rangee.setAttribute("aria-label", set.nom);
         const tete = h("span", "cm-set-tete");
         tete.appendChild(h("span", "cm-set-nom", set.nom));
         tete.appendChild(ComposantsPartages.pastille(document,
-          set.approuvees + " sur " + set.total + " approuvées", "accent2"));
+          set.approuvees + "/" + set.total + " approuvées", "accent2"));
         rangee.appendChild(tete);
         rangee.appendChild(h("span", "cm-set-detail",
           formes +
@@ -2325,15 +2317,14 @@ function createPlugin(CoreInput, obsidianInput) {
       const filtrees = applyFilters(this.cards, this.filters);
       const counts = counters(filtrees);
       this.entete(shell, "Aperçu",
-        filtrees.length + " sur " + this.cards.length +
-        " cartes selon les filtres");
+        filtrees.length + "/" + this.cards.length + " cartes");
       const body = h("div", "omc-liste");
       const resume = h("section", "cm-apercu-resume");
       const tuiles = [
         [String(counts.total), "cartes"],
         [String(counts.aReviser), "à réviser"],
         [String(counts.approuvees), "approuvées"],
-        [String(counts.questions), "questions pending sur " +
+        [String(counts.questions), "questions, " +
           counts.avecQuestions + " cartes"],
       ];
       for (const [valeur, label] of tuiles) {
@@ -2497,33 +2488,27 @@ function createPlugin(CoreInput, obsidianInput) {
         classe: "cm-fiche-livre" +
           (options && options.sansAnimation
             ? " cm-fiche-sans-entree" : ""),
-        ariaLabel: "Fiche " + (card.nom || card.id || ""),
+        ariaLabel: card.nom || card.id || "",
         sur: STATUT_LABELS[statutBrouillon] || statutBrouillon ||
           "Sans statut",
         titre: "",
         onFermer: () => this.fermerFiche(),
-        fermerLabel: "Retour à la liste",
+        fermerLabel: "Retour",
       });
       const sur = fiche.querySelector(".omc-fiche-sur");
       if (sur) sur.classList.add("cm-fiche-statut",
         "cm-fiche-statut-" + (statutBrouillon || "inconnu"));
       const scroll = fiche.scroll;
-      if (!this.env.settings.writeEnabled) {
-        scroll.appendChild(h("div", "cm-banner",
-          "Écriture désactivée dans les réglages. Tu peux préparer " +
-          "tes modifications et tes réponses, rien ne sera écrit " +
-          "tant qu'elle n'est pas activée."));
-      }
       scroll.appendChild(this.renderHero(card));
       if (this.derniereReponse && this.derniereReponse.path === card.path) {
         const bandeau = h("div", "cm-banner cm-banner-annuler");
         bandeau.appendChild(h("span", "",
-          "Réponse enregistrée, question fermée."));
+          "Réponse enregistrée"));
         const annuler = button("cm-btn-annuler-reponse", "Annuler", () =>
           this.annulerDerniereReponse(card));
         annuler.disabled = !this.env.settings.writeEnabled;
         if (annuler.disabled) {
-          annuler.title = "Écriture désactivée dans les réglages";
+          annuler.title = "Écriture désactivée";
         }
         bandeau.appendChild(annuler);
         scroll.appendChild(bandeau);
@@ -2581,8 +2566,7 @@ function createPlugin(CoreInput, obsidianInput) {
         pastilleLabel.textContent = pleine ? "Réduire" : "Agrandir";
         face.setAttribute("aria-pressed", pleine ? "true" : "false");
         face.setAttribute("aria-label", pleine
-          ? "Réduire la face de la carte"
-          : "Agrandir la face de la carte");
+          ? "Réduire" : "Agrandir");
       };
       poserEtatFace();
       face.addEventListener("click", () => {
@@ -2775,7 +2759,7 @@ function createPlugin(CoreInput, obsidianInput) {
       const courante = this.questionCourante(card);
       const section = h("section", "cm-questions-restantes");
       section.appendChild(h("h3", "cm-section-title",
-        "Questions restantes · " + card.questionsOuvertes.length));
+        "Questions · " + card.questionsOuvertes.length));
       card.questionsOuvertes.forEach((question, index) => {
         const active = courante && question.texte === courante.texte;
         const row = h("button", "cm-question-item cm-question-bouton" +
@@ -2787,11 +2771,7 @@ function createPlugin(CoreInput, obsidianInput) {
           (index + 1) + ". " + question.texte));
         if (question.attribution) {
           row.appendChild(h("span", "cm-attribution",
-            "Source : " + question.attribution));
-        }
-        if (active) {
-          row.appendChild(h("span", "cm-question-dans-chat",
-            "Dans le chat ci-dessous"));
+            question.attribution));
         }
         row.addEventListener("click", () => {
           this.capturerBrouillon();
@@ -2827,30 +2807,34 @@ function createPlugin(CoreInput, obsidianInput) {
         document,
         classe: "cm-chat-question",
         question: {
-          label: (plusRecente
-            ? "Question la plus récente · "
-            : "Question choisie · ") + (index + 1) + " sur " + total,
+          label: "Question " + (index + 1) + "/" + total,
           texte: question.texte,
         },
-        placeholder: "Écris ta réponse",
+        placeholder: "Réponse",
         disabled: !writeEnabled,
-        labels: { envoyer: "Envoyer la réponse" },
+        labels: { envoyer: "Envoyer" },
         clavier: {
           // Iframe comme l'explorateur : anticipation de la
           // hauteur apprise au focus, le parent transmet la
           // geometrie et le transform se relache quand
           // l'iframe retrecit. Hauteur persistee par le parent.
           hauteurApprise: this.env.hauteurClavier || 0,
-          onHauteurApprise: (hauteur) => {
+          onHauteurApprise: (hauteur, diagnostic) => {
             this.env.hauteurClavier = hauteur;
-            this.env.intention("hauteur-clavier", { hauteur });
+            this.env.intention("hauteur-clavier",
+              { hauteur, diagnostic });
           },
           onFocus: () => {
             const shell = this.contentEl.querySelector(".cm-shell");
             if (shell) shell.classList.add("omc-clavier-natif");
-            this.env.intention("clavier-focus", {});
+            if (this.env.signalerClavier) {
+              this.env.signalerClavier("focus");
+            }
           },
           onBlur: () => {
+            if (this.env.signalerClavier) {
+              this.env.signalerClavier("blur");
+            }
             const win = this.contentEl.ownerDocument.defaultView;
             const retirer = () => {
               if (this.contentEl.ownerDocument.activeElement ===
@@ -2865,7 +2849,7 @@ function createPlugin(CoreInput, obsidianInput) {
         onSend: (texte) => {
           if (!writeEnabled) {
             return { ok: false,
-              message: "Écriture désactivée dans les réglages." };
+              message: "Écriture désactivée" };
           }
           this.brouillonChat[cle] = barre.champ.value;
           let resultat;
@@ -2873,12 +2857,12 @@ function createPlugin(CoreInput, obsidianInput) {
             resultat = buildReponseQuestion(card.rawContent, card,
               question, texte);
           } catch (error) {
-            this.env.notice("Card Maker : " + (error && error.message));
+            this.env.notice(error && error.message);
             return { ok: false,
               message: (error && error.message) || "Réponse refusée." };
           }
           this.proposeWriteContenu(card, resultat.content,
-            "Réponse à la question de " + (card.nom || card.id || card.path),
+            "Répondre · " + (card.nom || card.id || card.path),
             false, {
               type: "reponse",
               question: question.texte,
@@ -2888,25 +2872,25 @@ function createPlugin(CoreInput, obsidianInput) {
           return { ok: true, message: "" };
         },
       });
-      barre.setAttribute("aria-label", "Répondre à la question pending");
+      barre.setAttribute("aria-label", "Réponse");
       this.barreChat = barre;
+      if (this.env.geometrieClavier) {
+        barre.surGeometrie(this.env.geometrieClavier);
+      }
 
-      const raison = h("p", "cm-chat-raison",
-        writeEnabled
-          ? "Entrée envoie, Maj+Entrée garde le saut de ligne. [[ lie une carte, @ insère une icône."
-          : "Écriture désactivée dans les réglages : l'envoi reste " +
-            "désactivé, ta réponse est gardée en brouillon.");
-      barre.appendChild(raison);
+      if (!writeEnabled) {
+        barre.appendChild(h("p", "cm-chat-raison",
+          "Écriture désactivée, brouillon gardé"));
+      }
 
       // Brouillon de cette question, restaure sans declencher
       // l'autocomplete, envoi recalcule a la main.
       barre.champ.value = this.brouillonChat[cle] || "";
       barre.champ.setAttribute("aria-label",
-        "Ta réponse à la question pending");
+        "Réponse");
       barre.envoyer.disabled = !barre.champ.value.trim() || !writeEnabled;
       barre.envoyer.title = writeEnabled
-        ? "Envoyer la réponse"
-        : "Envoi désactivé, écriture désactivée dans les réglages";
+        ? "Envoyer" : "Écriture désactivée";
       barre.champ.addEventListener("input", () => {
         this.brouillonChat[cle] = barre.champ.value;
         const shell = this.contentEl.querySelector(".cm-shell");
@@ -2962,8 +2946,7 @@ function createPlugin(CoreInput, obsidianInput) {
               typeNouveau: "Icône",
               creerAvecTexte: (texte) =>
                 "Créer l'icône « " + texte + " »",
-              detailNouveau: "Entrée nommée au manifeste assets, " +
-                "repli générique visible tant qu'aucun SVG réel",
+              detailNouveau: "Repli générique",
               echecCreation: "Création d'icône impossible.",
             }
           : null,
@@ -3005,7 +2988,7 @@ function createPlugin(CoreInput, obsidianInput) {
         return;
       }
       this.derniereReponse = null;
-      this.env.notice("Réponse annulée, question rouverte.");
+      this.env.notice("Réponse annulée");
       this.appliquerEtat(resultat.etat, { force: true });
       this.questionChoisie = derniere.question;
       this.render();
@@ -3027,7 +3010,7 @@ function createPlugin(CoreInput, obsidianInput) {
         document, icone: iconePartagee,
         classe: modifie ? "" : "cm-barre-compacte",
         precedent: {
-          label: "Carte précédente",
+          label: "Précédente",
           disabled: !position || position.index === 0,
           onClick: () => this.allerCarteRelative(-1),
         },
@@ -3035,12 +3018,12 @@ function createPlugin(CoreInput, obsidianInput) {
           classe: "cm-btn-enregistrer",
           onClick: () => this.submitForm(card) } : null,
         suivant: {
-          label: "Carte suivante",
+          label: "Suivante",
           disabled: !position || position.index >= position.total - 1,
           onClick: () => this.allerCarteRelative(1),
         },
         position: position
-          ? (position.index + 1) + " sur " + position.total : null,
+          ? (position.index + 1) + "/" + position.total : null,
       });
     }
 
@@ -3171,7 +3154,7 @@ function createPlugin(CoreInput, obsidianInput) {
         form.appendChild(this.fieldRow("Points d'action",
           this.champTexte("points_action", card.points_action, "number")));
         if (card.forme !== "departement") {
-          form.appendChild(this.fieldRow("Choix de chantier",
+          form.appendChild(this.fieldRow("Chantier",
             this.champChips("choix_chantier", CHANTIERS, card.choix_chantier, true)));
         }
         form.appendChild(this.fieldRow("Caractéristique",
@@ -3181,12 +3164,12 @@ function createPlugin(CoreInput, obsidianInput) {
         form.appendChild(this.champBascule("badge_creux", "Badge creux", card.badge_creux));
       }
       if (card.forme === "projet") {
-        form.appendChild(this.fieldRow("Chemin de projet, séparé par des virgules",
+        form.appendChild(this.fieldRow("Chemin de projet",
           this.champTexte("projet_chemin",
             asArray(card.projet_chemin).map(asText).join(", "))));
       }
       if (card.forme === "departement") {
-        form.appendChild(this.fieldRow("Type de département",
+        form.appendChild(this.fieldRow("Département",
           this.champChips("departement_type", CHANTIERS, card.departement_type, false)));
         form.appendChild(this.champBascule("deblocage_dans_boite",
           "Déblocage dans la boîte", card.deblocage_dans_boite));
@@ -3195,7 +3178,7 @@ function createPlugin(CoreInput, obsidianInput) {
         form.appendChild(this.fieldRow("Coût", this.champTexte("cout", card.cout, "number")));
         form.appendChild(this.fieldRow("Intérêts",
           this.champChips("interets", CHANTIERS, card.interets, true)));
-        form.appendChild(this.fieldRow("Traits, un par ligne",
+        form.appendChild(this.fieldRow("Traits",
           this.champZone("traits", asArray(card.traits).map(asText).join("\n"), 3)));
         form.appendChild(this.fieldRow("Passif",
           this.champChips("passif", ["ap", "ep", "activer", "bureau"], card.passif, false)));
@@ -3205,15 +3188,15 @@ function createPlugin(CoreInput, obsidianInput) {
       if (card.forme === "type") {
         const stats = card.stats_depart || {};
         for (const caracteristique of CARACTERISTIQUES) {
-          form.appendChild(this.fieldRow("Stat de départ, " + caracteristique,
+          form.appendChild(this.fieldRow("Départ · " + caracteristique,
             this.champTexte("stats_depart." + caracteristique,
               stats[caracteristique], "number")));
         }
         const porte = card.porte || {};
-        form.appendChild(this.fieldRow("Porte, caractéristique",
+        form.appendChild(this.fieldRow("Porte",
           this.champChips("porte.caracteristique", CARACTERISTIQUES,
             porte.caracteristique, false)));
-        form.appendChild(this.fieldRow("Porte, minimum",
+        form.appendChild(this.fieldRow("Minimum",
           this.champTexte("porte.minimum", porte.minimum, "number")));
         const piste = asArray(card.piste);
         piste.forEach((etape, index) => {
@@ -3361,11 +3344,11 @@ function createPlugin(CoreInput, obsidianInput) {
       this.capturerBrouillon();
       const edits = this.extraireEdits(card);
       if (Object.keys(edits).length === 0) {
-        this.env.notice("Aucun changement à écrire.");
+        this.env.notice("Aucun changement");
         return;
       }
       this.proposeWrite(card, edits,
-        "Modification de " + (card.nom || card.id || card.path),
+        "Modifier · " + (card.nom || card.id || card.path),
         edits.statut === "approuvee");
     }
 
@@ -3378,7 +3361,7 @@ function createPlugin(CoreInput, obsidianInput) {
       try {
         newContent = buildUpdatedContent(card, edits);
       } catch (error) {
-        this.env.notice("Card Maker : " + (error && error.message));
+        this.env.notice(error && error.message);
         return;
       }
       this.proposeWriteContenu(card, newContent, label, approbation, null);
@@ -3389,7 +3372,7 @@ function createPlugin(CoreInput, obsidianInput) {
     // exact a annuler.
     proposeWriteContenu(card, newContent, label, approbation, options) {
       if (newContent === card.rawContent) {
-        this.env.notice("Aucun changement à écrire.");
+        this.env.notice("Aucun changement");
         this.render();
         return;
       }
@@ -3414,7 +3397,7 @@ function createPlugin(CoreInput, obsidianInput) {
       dialog.setAttribute("aria-modal", "true");
       dialog.appendChild(h("h3", "cm-section-title", pending.label));
       dialog.appendChild(h("p", "cm-dialog-text cm-dialog-fichier",
-        "Fichier : " + pending.path));
+        pending.path));
       if (pending.approbation && pending.questions.length > 0) {
         dialog.appendChild(h("p", "cm-dialog-text",
           "Cette carte a encore " + pending.questions.length +
@@ -3429,8 +3412,7 @@ function createPlugin(CoreInput, obsidianInput) {
       }
       if (!this.env.settings.writeEnabled) {
         dialog.appendChild(h("p", "cm-banner",
-          "Écriture désactivée dans les réglages : le bouton Écrire reste " +
-          "désactivé tant qu'elle n'est pas activée."));
+          "Écriture désactivée"));
       }
       const actions = h("div", "cm-dialog-actions");
       actions.appendChild(button("", "Annuler", () => {
@@ -3440,8 +3422,8 @@ function createPlugin(CoreInput, obsidianInput) {
       const confirm = button("cm-btn-ecrire", "Écrire", () => this.confirmWrite());
       confirm.disabled = !this.env.settings.writeEnabled;
       if (confirm.disabled) {
-        confirm.title = "Écriture désactivée dans les réglages";
-        confirm.setAttribute("aria-label", "Écrire, désactivé, écriture désactivée dans les réglages");
+        confirm.title = "Écriture désactivée";
+        confirm.setAttribute("aria-label", "Écrire, désactivée");
       }
       actions.appendChild(confirm);
       dialog.appendChild(actions);
@@ -3453,7 +3435,7 @@ function createPlugin(CoreInput, obsidianInput) {
       const pending = this.pendingWrite;
       if (!pending) return;
       if (!this.env.settings.writeEnabled) {
-        this.env.notice("Écriture désactivée dans les réglages Card Maker.");
+        this.env.notice("Écriture désactivée");
         return;
       }
       const resultat = await this.env.intention("ecrire", {
@@ -3476,12 +3458,11 @@ function createPlugin(CoreInput, obsidianInput) {
       }
       this.pendingWrite = null;
       if (pending.options && pending.options.type === "icone") {
-        this.env.notice("Icône enregistrée au manifeste, repli générique " +
-          "visible tant que le SVG réel n'est pas fourni.");
+        this.env.notice("Icône enregistrée, repli générique");
         this.appliquerEtat(resultat.etat, { force: true });
         return;
       }
-      this.env.notice("Écrit dans " + pending.path + ".");
+      this.env.notice("Écrit : " + pending.path);
       if (pending.options && pending.options.type === "reponse") {
         this.derniereReponse = {
           path: pending.path,
@@ -3526,16 +3507,16 @@ function createPlugin(CoreInput, obsidianInput) {
       draft.value = this.conflict.draftContent;
       dialog.appendChild(draft);
       const actions = h("div", "cm-dialog-actions");
-      actions.appendChild(button("", "Copier le brouillon", async () => {
+      actions.appendChild(button("", "Copier", async () => {
         try {
           await navigator.clipboard.writeText(this.conflict.draftContent);
-          this.env.notice("Brouillon copié.");
+          this.env.notice("Copié");
         } catch (error) {
           draft.select();
-          this.env.notice("Sélectionnez puis copiez le brouillon manuellement.");
+          this.env.notice("Copie manuelle du brouillon");
         }
       }));
-      actions.appendChild(button("cm-btn-ecrire", "Recharger la carte", async () => {
+      actions.appendChild(button("cm-btn-ecrire", "Recharger", async () => {
         this.conflict = null;
         this.editing = false;
         await this.reload(true);
@@ -3594,12 +3575,12 @@ function createPlugin(CoreInput, obsidianInput) {
           selectedPath: null, cheminsFiltres: [] },
         etatPourIframe: () => this.plugin.etatPourIframe(),
         surEtatInterface: (etat) => {
-          const doc = this.contentEl.ownerDocument;
-          if (doc && doc.body) {
-            doc.body.classList.toggle("omc-panneau-ouvert",
+          if (this.hote) {
+            this.hote.setPanneauOuvert(
               Boolean(etat && etat.selectedPath));
           }
         },
+        vueActive: () => this.plugin.vueActiveEstCardMaker(),
         surIntention: (intention, payload) =>
           this.plugin.executerIntention(this, intention, payload),
         avantDocument: () => this.plugin.majChrome(),
@@ -3609,6 +3590,8 @@ function createPlugin(CoreInput, obsidianInput) {
         },
         navigationNativeMasquee: () =>
           this.plugin.navigationNativeMasquee(),
+        navigationNativeBloquante: () =>
+          this.plugin.navigationNativeBloquante(),
         geometrieHautBase: ChromeNatifPartage.geometrieHaut,
         enregistrerEcouteur: (cible, type, fn) =>
           this.registerDomEvent(cible, type, fn),
@@ -3657,7 +3640,7 @@ function createPlugin(CoreInput, obsidianInput) {
 
       new Setting(containerEl)
         .setName("Dossier des cartes")
-        .setDesc("Dossier du vault qui contient les notes .md des cartes, sous-dossiers compris.")
+        .setDesc("Notes .md, sous-dossiers compris")
         .addText((text) =>
           text
             .setPlaceholder("Cartes")
@@ -3671,11 +3654,7 @@ function createPlugin(CoreInput, obsidianInput) {
 
       new Setting(containerEl)
         .setName("Dossier des assets")
-        .setDesc(
-          "Dossier du vault qui contient assets.json, les polices et les " +
-            "logos de design. Sans manifeste, le rendu générique de repli " +
-            "est conservé."
-        )
+        .setDesc("assets.json, polices, logos")
         .addText((text) =>
           text
             .setPlaceholder(DEFAULT_SETTINGS.assetsFolder)
@@ -3700,10 +3679,7 @@ function createPlugin(CoreInput, obsidianInput) {
 
       new Setting(containerEl)
         .setName("Écriture activée")
-        .setDesc(
-          "Désactivée par défaut. Quand elle est activée, approbations et modifications " +
-            "écrivent dans les notes apres confirmation, avec contrôle d'empreinte."
-        )
+        .setDesc("Après confirmation, avec contrôle d'empreinte")
         .addToggle((toggle) =>
           toggle.setValue(this.plugin.settings.writeEnabled).onChange(async (value) => {
             this.plugin.settings.writeEnabled = value;
@@ -3713,15 +3689,12 @@ function createPlugin(CoreInput, obsidianInput) {
         );
 
       new Setting(containerEl)
-        .setName("Quitter et panneau Git")
-        .setDesc(
-          "Deux commandes a ajouter a la barre de navigation native, " +
-            "Reglages, Interface, Navigation, Ajouter une commande : " +
-            "Fermer Card Maker, qui ferme proprement la vue et restaure " +
-            "les boutons natifs, et Panneau de droite, onglet Git. Elles " +
-            "sont aussi dans le menu Plus d'options de la vue. Git et X " +
-            "ont en plus leur pilule visible dans le dock bas."
-        );
+        .setName("Clavier")
+        .setDesc((this.plugin.settings.hauteurClavier
+          ? this.plugin.settings.hauteurClavier + " px"
+          : "Non appris") +
+          (this.plugin.settings.diagnosticClavier
+            ? "\n" + this.plugin.settings.diagnosticClavier : ""));
     }
   }
 
@@ -3760,7 +3733,7 @@ function createPlugin(CoreInput, obsidianInput) {
       });
       this.addCommand({
         id: "export-card-sheet",
-        name: "Exporter la planche HTML des cartes filtrées",
+        name: "Exporter la planche HTML",
         callback: async () => {
           const view = this.activeView();
           const chemins = view && view.etatInterface
@@ -3773,7 +3746,7 @@ function createPlugin(CoreInput, obsidianInput) {
       });
       this.addCommand({
         id: "recharger-assets",
-        name: "Recharger les assets de design",
+        name: "Recharger les assets",
         callback: async () => {
           await this.chargerAssets("commande");
           new Notice(assetsStateLabel(this.assetsState));
@@ -3803,20 +3776,17 @@ function createPlugin(CoreInput, obsidianInput) {
           if (file && this.isCardPath(file.path)) refresh();
         })
       );
-      this.registerEvent(this.app.workspace.on("active-leaf-change",
-        () => this.majChrome()));
-      this.registerEvent(this.app.workspace.on("layout-change", () => {
-        for (const feuille of
-            this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-          if (feuille.view && feuille.view.appliquerGeometrieHaut) {
-            feuille.view.appliquerGeometrieHaut();
-            feuille.view.envoyerGeometrie();
-          }
-        }
-        this.majChrome();
-      }));
-      this.restaurerNavigationNative();
-      this.app.workspace.onLayoutReady(() => this.majChrome());
+      /* Branchement workspace du commun, explorateur onload :
+         feuille active, layout, pret, restauration initiale. */
+      HoteIframePartage.brancherWorkspace({
+        app: this.app, vueType: VIEW_TYPE,
+        registerEvent: (ev) => this.registerEvent(ev),
+        surChrome: () => this.majChrome(),
+        surGeometrieToutesVues: () =>
+          this.envoyerGeometrieToutesVues(),
+        surRestaurationInitiale: () =>
+          this.restaurerNavigationNative(),
+      });
     }
 
     onunload() {
@@ -3840,6 +3810,8 @@ function createPlugin(CoreInput, obsidianInput) {
         writeEnabled: saved.writeEnabled === true,
         hauteurClavier: Math.max(0, Math.min(430,
           Math.round(Number(saved.hauteurClavier) || 0))),
+        diagnosticClavier: String(saved.diagnosticClavier || "")
+          .slice(0, 2000),
       };
     }
 
@@ -3924,16 +3896,22 @@ function createPlugin(CoreInput, obsidianInput) {
           case "panneau-git":
             this.ouvrirPanneauDroitGit();
             return { ok: true };
-          case "clavier-focus":
-            view.sonderGeometrieClavier();
-            return { ok: true };
           case "hauteur-clavier": {
             const hauteur = Math.max(0, Math.min(430,
               Math.round(Number(payload.hauteur) || 0)));
+            const diagnostic = String(payload.diagnostic || "")
+              .slice(0, 2000);
+            let change = false;
             if (hauteur && hauteur !== this.settings.hauteurClavier) {
               this.settings.hauteurClavier = hauteur;
-              await this.saveSettings();
+              change = true;
             }
+            if (diagnostic &&
+                diagnostic !== this.settings.diagnosticClavier) {
+              this.settings.diagnosticClavier = diagnostic;
+              change = true;
+            }
+            if (change) await this.saveSettings();
             return { ok: true };
           }
           case "exporter": {
@@ -3962,7 +3940,7 @@ function createPlugin(CoreInput, obsidianInput) {
     async executerEcriture(payload) {
       if (!this.settings.writeEnabled) {
         return { ok: false,
-          message: "Écriture désactivée dans les réglages Card Maker." };
+          message: "Écriture désactivée" };
       }
       if (!this.cheminEcritureValide(payload.path)) {
         return { ok: false,
@@ -4020,8 +3998,8 @@ function createPlugin(CoreInput, obsidianInput) {
       const jeton = "[icône " + propre + "]";
       const suggestion = { cible: jeton, titre: propre };
       if (!this.settings.writeEnabled) {
-        new Notice("Icône « " + propre + " » insérée en jeton, " +
-          "non enregistrée : écriture désactivée dans les réglages.");
+        new Notice("Icône « " + propre + " » en jeton, " +
+          "non enregistrée, écriture désactivée");
         return { ok: true, suggestion };
       }
       const folder = normalizeVaultPath(this.settings.assetsFolder) ||
@@ -4065,7 +4043,7 @@ function createPlugin(CoreInput, obsidianInput) {
     async annulerReponseParent(payload) {
       if (!this.settings.writeEnabled) {
         return { ok: false,
-          message: "Écriture désactivée dans les réglages Card Maker." };
+          message: "Écriture désactivée" };
       }
       if (!this.cheminEcritureValide(payload.path)) {
         return { ok: false, message: "Chemin hors du dossier réglé." };
@@ -4212,6 +4190,32 @@ function createPlugin(CoreInput, obsidianInput) {
         doc.body.classList.contains("is-hidden-nav"));
     }
 
+    navigationNativeBloquante() {
+      return Boolean(this.chromeNatifInstance &&
+        this.chromeNatifInstance.isBloquante());
+    }
+
+    envoyerGeometrieToutesVues() {
+      for (const feuille of
+          this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        if (feuille.view && feuille.view.appliquerGeometrieHaut) {
+          feuille.view.appliquerGeometrieHaut();
+          feuille.view.envoyerGeometrie();
+        }
+      }
+    }
+
+    majPanneauOuvert() {
+      const actif = this.vueActiveEstCardMaker() &&
+        this.ficheOuverte();
+      for (const feuille of
+          this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        if (feuille.view && feuille.view.hote) {
+          feuille.view.hote.setPanneauOuvert(actif);
+        }
+      }
+    }
+
     majChrome() {
       const actif = this.vueActiveEstCardMaker();
       const doc = this.documentPrincipal();
@@ -4219,20 +4223,14 @@ function createPlugin(CoreInput, obsidianInput) {
         doc.body.classList.toggle(CLASSE_ACTIF, actif);
         doc.body.classList.toggle("omc-actif", actif);
       }
+      this.majPanneauOuvert();
       if (actif) this.chromeNatif().hide();
       else if (this.chromeNatifInstance) this.chromeNatifInstance.restore();
       /* Changement de chrome : geometrie haut rappelee sur
          toutes les vues, comme envoyerGeometrieToutesVues de
-         l'explorateur, le decalage suit l'en-tete reel. */
-      if (actif) {
-        for (const feuille of
-            this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-          if (feuille.view && feuille.view.appliquerGeometrieHaut) {
-            feuille.view.appliquerGeometrieHaut();
-            feuille.view.envoyerGeometrie();
-          }
-        }
-      }
+         l'explorateur, le decalage suit l'en-tete reel.
+         L'etat bloquante repousse aussi par onEtat. */
+      if (actif) this.envoyerGeometrieToutesVues();
     }
 
     chromeNatif() {
@@ -4242,6 +4240,11 @@ function createPlugin(CoreInput, obsidianInput) {
           getDocument: () => this.documentPrincipal(),
           isActive: () => this.vueActiveEstCardMaker(),
           isSheetOpen: () => this.ficheOuverte(),
+          isPanelOpen: () => this.ficheOuverte(),
+          /* Etat bloquante publie : geometrie repoussee a
+             chaque changement de chrome, sans repasser par
+             majChrome, aucun cycle. */
+          onEtat: () => this.envoyerGeometrieToutesVues(),
         });
       }
       return this.chromeNatifInstance;
@@ -4263,14 +4266,14 @@ function createPlugin(CoreInput, obsidianInput) {
 
     remplirMenuCardMaker(menu, feuille) {
       menu.addItem((item) => item
-        .setTitle("Recharger les cartes")
+        .setTitle("Recharger")
         .setIcon("refresh-cw")
         .onClick(() => {
           const view = this.activeView();
           if (view) view.envoyerEtat();
         }));
       menu.addItem((item) => item
-        .setTitle("Exporter la planche HTML des cartes filtrées")
+        .setTitle("Exporter la planche HTML")
         .setIcon("download")
         .onClick(async () => {
           const view = this.activeView();
@@ -4340,11 +4343,9 @@ function createPlugin(CoreInput, obsidianInput) {
         this.chromeNatifInstance.destroy();
         this.chromeNatifInstance = null;
       }
-      const doc = this.documentPrincipal();
-      if (doc && doc.body) {
-        doc.body.classList.remove(CLASSE_ACTIF);
-        doc.body.classList.remove("omc-actif");
-      }
+      HoteIframePartage.nettoyerChromePlugin({
+        document: this.documentPrincipal(),
+        classes: [CLASSE_ACTIF] });
     }
 
     async activateView() {
@@ -4360,7 +4361,7 @@ function createPlugin(CoreInput, obsidianInput) {
 
     async exportSheet(cards) {
       if (!cards || cards.length === 0) {
-        new Notice("Aucune carte à exporter avec les filtres actuels.");
+        new Notice("Aucune carte à exporter");
         return null;
       }
       const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");

@@ -104,10 +104,36 @@ ok(!mainSource.includes("cm-diff") && !stylesSource.includes(".cm-diff") &&
   !mainSource.includes("Voir le diff") && !mainSource.includes("diffLines"),
   "aucune section diff dans le code");
 ok(mainSource.includes("Enregistrer") &&
-  mainSource.includes("Question la plus récente") &&
+  mainSource.includes("Question ") && !mainSource.includes("Question la plus récente") &&
   mainSource.includes("cm-bas-fiche") &&
   mainSource.includes("cm-hero"),
   "fiche page unique, chat plus recente, enregistrer");
+// 0.6.3 : commun corrige selon audit explorateur, couche
+// cascade, nav bloquante, geometrie pont, garde source,
+// handshake clavier, compression des textes explicatifs.
+ok(stylesSource.includes("@layer omc") &&
+  mainSource.includes("@layer omc"),
+  "commun.css en couche cascade parent et iframe");
+ok(mainSource.includes("navNativeBloquante") &&
+  mainSource.includes("appliquerGeometrieIframe") &&
+  mainSource.includes("gardeSource") &&
+  mainSource.includes("signalerClavier") &&
+  mainSource.includes("setPanneauOuvert") &&
+  mainSource.includes("setPleinEcran") &&
+  mainSource.includes("majDocument") &&
+  mainSource.includes("brancherWorkspace") &&
+  mainSource.includes("diagnosticClavier") &&
+  mainSource.includes("clavier-actif"),
+  "mecanismes audit presents dans le bundle");
+ok(!mainSource.includes("Entrée envoie, Maj+Entrée") &&
+  !mainSource.includes("Tu peux préparer tes modifications") &&
+  !mainSource.includes("sans doublon\")") &&
+  !mainSource.includes("questions pending sur") &&
+  !mainSource.includes("Quitter et panneau Git"),
+  "textes explicatifs compresses absents");
+ok(mainSource.includes("questions ouvertes comprises") &&
+  mainSource.includes("Écriture désactivée, brouillon gardé"),
+  "decision et blocage conserves apres compression");
 ok(stylesSource.includes("position: fixed;") &&
   stylesSource.includes("inset: 0;") &&
   stylesSource.includes(".cm-set-rangee") &&
@@ -565,7 +591,7 @@ ok(mainSource.includes("assetsFolder") &&
     const illisible = await ui.loadAssetsBundle(async () => "{ non", "Dossier");
     ok(illisible.status === "error", "bundle illisible");
     ok(ui.assetsStateLabel(bundle).includes("1 polices"), "label counts");
-    ok(ui.assetsStateLabel(absent).includes("repli"), "label repli");
+    ok(ui.assetsStateLabel(absent).includes("Repli"), "label repli");
 
     // FontFace qui reussit, puis FontFace qui echoue et repli style.
     const added = [];
@@ -607,7 +633,7 @@ ok(mainSource.includes("assetsFolder") &&
     });
     ok(avecPolices.includes("@font-face"), "export avec assets, font-face present");
     ok(avecPolices.includes("data:font/woff2;base64,"), "export police en data uri");
-    ok(avecPolices.includes("Licences des polices"), "export licences jointes");
+    ok(avecPolices.includes("Licences polices"), "export licences jointes");
     ok(avecPolices.includes("Licence &lt;test&gt; &amp; avis"), "export licence echappee");
     ok(avecPolices.length > sansPolices.length, "export avec polices plus gros");
     const bundleLicences = await ui.loadAssetsBundle(async (path) => ({

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Card Maker</title>
 <style>
+@layer omc {
 /* obsidian-iphone-utils : styles des composants partages.
    Prefixe omc- partout, aucune collision avec les classes des
    plugins. La palette arrive par variables : poser la classe omc
@@ -724,6 +725,7 @@
   width: 26px; height: 26px; display: block;
 }
 
+/* __HOTE_DEBUT__ */
 /* Hote iframe cote parent, module hote-iframe.js. Classes
    nouvelles omc-vue-hote, omc-cadre, omc-feuille et omc-actif,
    sans collision avec les classes locales des plugins : un
@@ -808,6 +810,25 @@ body.is-phone:not(.has-native-chrome).omc-actif .mobile-navbar {
     var(--decalage-haut-obsidian, 106px)));
   border: 0;
   background: var(--omc-fond, #232629);
+}
+/* Plein ecran par-dessus l'en-tete, explorateur retro plein :
+   l'iframe remplit tout l'espace, aucune bande grise haut ni
+   bas. Pose par setPleinEcran de l'hote, declencheur metier. */
+.omc-cadre.omc-cadre-plein {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 999;
+}
+/* __HOTE_FIN__ */
+/* Navigation native bloquante, etat publie par chrome-natif
+   et pose par le pont : les pilules du haut descendent sous
+   la zone des boutons natifs reveles, cliquables au premier
+   tap, explorateur pilules deplacees des la revelation. */
+body.nav-native-bloquante .omc-sliders-haut {
+  top: calc(var(--bas-entete, 112px) + 8px);
+}
 }
 
 html, body {
@@ -1723,12 +1744,41 @@ const ChromeNatifPartage = (() => {
     const getDocument = options.getDocument;
     const isActive = options.isActive;
     const isSheetOpen = options.isSheetOpen || (() => false);
+    /* Panneau ouvert complet, fiche ou ajout, explorateur
+       plugin.js panneauOuvert : le clavier n'est une
+       interruption a respecter que hors panneau. Repli sur
+       isSheetOpen pour les consommateurs existants. */
+    const isPanelOpen = options.isPanelOpen || isSheetOpen;
+    /* Etat navigation native publie, explorateur
+       navNativeBloquante : des qu'Obsidian revele son chrome,
+       les boutons natifs vivent a la hauteur des pilules du
+       haut, y62. L'etat bloquante part tout de suite, le pont
+       deplace les pilules sous la zone native, cliquables au
+       premier tap, et la geometrie est repoussee a chaque
+       changement. onEtat(etat) en option, aucun effet sans. */
+    const onEtat = options.onEtat || null;
     let observer = null;
     let timers = [];
     let generation = 0;
     let hiddenByUs = false;
     let revealedByUser = false;
+    let navNativeBloquante = false;
     let attempts = [];
+
+    function etat() {
+      return { navNativeBloquante,
+        navNativeMasquee: isHidden(),
+        chromeNative: hasNativeChrome(),
+        masqueeParNous: hiddenByUs,
+        reveleeParUtilisateur: revealedByUser };
+    }
+    function publierEtat() {
+      if (onEtat) onEtat(etat());
+    }
+    function poserBloquante(valeur) {
+      navNativeBloquante = Boolean(valeur);
+      publierEtat();
+    }
 
     function doc() {
       return getDocument() || null;
@@ -1792,7 +1842,7 @@ const ChromeNatifPartage = (() => {
       const w = win();
       const vv = w && w.visualViewport;
       const keyboard = Boolean(vv && w.innerHeight && w.innerHeight - vv.height > 120);
-      return keyboard && !isSheetOpen();
+      return keyboard && !isPanelOpen();
     }
 
     function execute(attempt) {
@@ -1800,24 +1850,33 @@ const ChromeNatifPartage = (() => {
       if (isHidden()) {
         hiddenByUs = true;
         revealedByUser = false;
+        poserBloquante(false);
         return;
       }
       if (interruption()) {
+        poserBloquante(true);
         schedule(700, attempt);
         return;
       }
       const now = Date.now();
       attempts = attempts.filter((x) => now - x < 10000);
       if (attempts.length >= 12) {
+        poserBloquante(true);
         schedule(Math.max(250, 10000 - (now - attempts[0])), 0);
         return;
       }
       const navbar = app && app.mobileNavbar;
-      if (!navbar || typeof navbar.hideNavigation !== "function") return;
+      if (!navbar || typeof navbar.hideNavigation !== "function") {
+        poserBloquante(true);
+        return;
+      }
       attempts.push(now);
       try {
         navbar.hideNavigation();
       } catch (e) { /* API interne absente ou changee. */ }
+      /* Geometrie repoussee des la tentative, comme
+         l'explorateur apres chaque executerMasquage. */
+      publierEtat();
       const gen = generation;
       const w = win();
       if (!w) return;
@@ -1827,7 +1886,9 @@ const ChromeNatifPartage = (() => {
         if (isHidden()) {
           hiddenByUs = true;
           revealedByUser = false;
+          poserBloquante(false);
         } else {
+          poserBloquante(true);
           const delays = [250, 600, 1200];
           if (attempt < delays.length) schedule(delays[attempt], attempt + 1);
         }
@@ -1846,10 +1907,13 @@ const ChromeNatifPartage = (() => {
           hiddenByUs = true;
           revealedByUser = false;
           cancelScheduled();
+          poserBloquante(false);
         } else if (hiddenByUs || revealedByUser) {
-          // Tap qui revele les boutons Obsidian : remasquer apres
-          // deux frames, reprises bornees.
+          // Tap qui revele les boutons Obsidian : pilules
+          // deplacees tout de suite, etat bloquante publie
+          // avant le remasquage, deux frames, reprises bornees.
           revealedByUser = true;
+          poserBloquante(true);
           scheduleTwoFrames(0);
         }
       });
@@ -1863,8 +1927,10 @@ const ChromeNatifPartage = (() => {
         hiddenByUs = true;
         revealedByUser = false;
         cancelScheduled();
+        poserBloquante(false);
         return;
       }
+      poserBloquante(true);
       scheduleTwoFrames(0);
     }
 
@@ -1872,6 +1938,7 @@ const ChromeNatifPartage = (() => {
       cancelScheduled();
       attempts = [];
       revealedByUser = false;
+      poserBloquante(false);
       if (!hiddenByUs && !isHidden()) return;
       hiddenByUs = false;
       const navbar = app && app.mobileNavbar;
@@ -1890,7 +1957,8 @@ const ChromeNatifPartage = (() => {
       restore();
     }
 
-    return { hide, restore, destroy, isHidden };
+    return { hide, restore, destroy, isHidden, etat,
+      isBloquante: () => navNativeBloquante };
   }
 
   /*
@@ -2151,7 +2219,11 @@ const ChromeNatifPartage = (() => {
  * Protocole, prefixe propre a chaque plugin en option :
  *   prefixe:pret, prefixe:etat, prefixe:geometrie,
  *   prefixe:geometrie-clavier, prefixe:intention,
- *   prefixe:resultat, prefixe:etat-interface.
+ *   prefixe:resultat, prefixe:progres, prefixe:annulation,
+ *   prefixe:etat-interface, prefixe:clavier-focus,
+ *   prefixe:clavier-blur. Geometrie en forme plate prouvee
+ *   explorateur plus objet geometrie imbrique, compatibilite
+ *   des consommateurs existants.
  * Aucun vocabulaire metier ici : titre, classes, document,
  * etat initial et gestionnaires d'intentions arrivent en
  * options. Copie vendoree, voir src/shared/VERSION.
@@ -2185,14 +2257,29 @@ const HoteIframePartage = (() => {
     };
     const decalage = borner(m.hautVue, 320, 106);
     const insetHautNatif = borner(m.insetHautNatif, 240, 0);
+    /* Inset bas natif a zero par decision explicite, comme
+       l'explorateur : aucune reserve native en bas, marge de
+       coin 18 px seulement. La sonde lit quand meme la barre
+       native, hauteurBarreNative bornee, transmise pour le
+       diagnostic et un futur changement de decision. Un
+       consommateur peut forcer une autre valeur en option
+       insetBasNatif, defaut zero. */
+    const insetBasNatif = borner(m.insetBasNatif, 180, 0);
+    const hauteurBarreNative = borner(m.hauteurBarreNative, 180, 0);
     return { decalage,
       basEntete: Math.max(geo.basEntete, insetHautNatif),
       hautEntete: geo.hautEntete, zoneSure: geo.zoneSure,
+      zoneSureHaut: geo.zoneSure,
       reserveContenu: geo.reserveContenu, margeCoin: geo.margeCoin,
       gaucheEntete: geo.gaucheEntete, droiteEntete: geo.droiteEntete,
-      insetHautNatif, zoneSureBas: geo.zoneSureBas,
+      insetHautNatif, insetBasNatif, hauteurBarreNative,
+      zoneSureBas: geo.zoneSureBas,
       chromeNative: Boolean(m.chromeNative),
-      navNativeMasquee: Boolean(m.navNativeMasquee) };
+      navNativeMasquee: Boolean(m.navNativeMasquee),
+      navNativeBloquante: Boolean(m.navNativeBloquante),
+      variablesTheme: (m.variablesTheme &&
+        typeof m.variablesTheme === "object")
+        ? Object.assign({}, m.variablesTheme) : {} };
   }
 
   /* Geometrie clavier cote parent, pure : l'iframe sandboxee
@@ -2223,10 +2310,136 @@ const HoteIframePartage = (() => {
       g.iframeBottom].join("/");
   }
 
+  /* JSON sur pour un script embarque, explorateur
+     jsonPourScript : chevrons, esperluette et separateurs de
+     ligne echappes, les donnees de notes ne peuvent pas
+     fermer le script ni casser le document. */
+  function jsonPourScript(valeur) {
+    return JSON.stringify(valeur)
+      .replace(/</g, "\\u003c")
+      .replace(/>/g, "\\u003e")
+      .replace(/&/g, "\\u0026")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+  }
+
+  /* Donnees initiales embarquees dans le document, modele
+     explorateur : chaque marqueur exactement une fois,
+     echec bruyant sinon, un seul passage de remplacement,
+     les motifs presents dans les donnees ne sont jamais
+     reinterpretes. valeurs : {marqueur: chaine deja sure},
+     jsonPourScript pour les donnees. */
+  function remplacerMarqueurs(documentIframe, valeurs) {
+    const cles = Object.keys(valeurs || {});
+    for (const cle of cles) {
+      const compte = String(documentIframe).split(cle).length - 1;
+      if (compte !== 1) {
+        throw new Error("Marqueur absent ou double : " + cle);
+      }
+    }
+    if (!cles.length) return documentIframe;
+    const motif = new RegExp(cles.map((cle) =>
+      cle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+    return String(documentIframe).replace(motif,
+      (marqueur) => valeurs[marqueur]);
+  }
+
+  /* Application de la geometrie cote pont, explorateur
+     bridge.js : variables CSS bornees, planchers Dynamic
+     Island cote iframe aussi, defense en profondeur si le
+     parent transmet des zeros, variables theme validees en
+     longueur et motif avant de poser --obsidian-*, classes
+     chrome sur body dont nav-native-bloquante, pilules
+     deplacees quand Obsidian revele son chrome.
+     options : document, fenetre, telephone (defaut largeur
+     sous 760), prefixeVariablesTheme (defaut --obsidian-).
+     Rend les valeurs posees, testable. */
+  function appliquerGeometrieIframe(geometrie, options) {
+    const g = geometrie || {};
+    const opts = options || {};
+    const doc = opts.document ||
+      (typeof document !== "undefined" ? document : null);
+    const win = opts.fenetre ||
+      (doc && doc.defaultView) ||
+      (typeof window !== "undefined" ? window : null);
+    const telephone = opts.telephone !== undefined
+      ? Boolean(opts.telephone)
+      : Boolean(win && win.innerWidth < 760);
+    const variables = {
+      "--haut-entete": [g.hautEntete, 240],
+      "--bas-entete": [g.basEntete, 240],
+      "--gauche-entete": [g.gaucheEntete, 200],
+      "--droite-entete": [g.droiteEntete, 1200],
+      "--zone-sure": [g.zoneSureHaut !== undefined
+        ? g.zoneSureHaut : g.zoneSure, 90],
+      "--zone-sure-bas": [g.zoneSureBas, 90],
+      "--inset-bas-natif": [g.insetBasNatif, 180],
+    };
+    const planchers = telephone ? {
+      "--haut-entete": 62, "--bas-entete": 112,
+      "--zone-sure": 59 } : {};
+    const posees = {};
+    const racine = doc && doc.documentElement;
+    for (const nom of Object.keys(variables)) {
+      const valeur = Number(variables[nom][0]);
+      if (!isFinite(valeur)) continue;
+      const bornee = Math.max(planchers[nom] || 0,
+        Math.min(variables[nom][1], valeur));
+      posees[nom] = bornee;
+      if (racine && racine.style) {
+        racine.style.setProperty(nom, bornee + "px");
+      }
+    }
+    const prefixeTheme = opts.prefixeVariablesTheme || "--obsidian-";
+    if (g.variablesTheme && typeof g.variablesTheme === "object") {
+      for (const nom of Object.keys(g.variablesTheme)) {
+        const valeur = g.variablesTheme[nom];
+        if (typeof valeur === "string" && valeur.length <= 80 &&
+            /^[#a-zA-Z0-9(),. %+-]+$/.test(valeur) &&
+            /^[a-zA-Z0-9-]+$/.test(nom)) {
+          posees[prefixeTheme + nom] = valeur;
+          if (racine && racine.style) {
+            racine.style.setProperty(prefixeTheme + nom, valeur);
+          }
+        }
+      }
+    }
+    const classes = {
+      "chrome-native": Boolean(g.chromeNative),
+      "nav-native-masquee": Boolean(g.navNativeMasquee),
+      "nav-native-bloquante": Boolean(g.navNativeBloquante),
+    };
+    if (doc && doc.body && doc.body.classList) {
+      for (const nom of Object.keys(classes)) {
+        doc.body.classList.toggle(nom, classes[nom]);
+      }
+    }
+    return { variables: posees, classes };
+  }
+
+  /* Nettoyage chrome cote plugin au dechargement, liste
+     prouvee explorateur : classes actif et panneau retirees
+     du body, navigation restauree par le gestionnaire chrome
+     du plugin, observateur deconnecte par son destroy. */
+  function nettoyerChromePlugin(options) {
+    const opts = options || {};
+    const doc = opts.document ||
+      (typeof document !== "undefined" ? document : null);
+    if (doc && doc.body && doc.body.classList) {
+      for (const nom of ["omc-actif", "omc-panneau-ouvert"]
+          .concat(opts.classes || [])) {
+        if (nom) doc.body.classList.remove(nom);
+      }
+    }
+  }
+
   /* Pont cote iframe. options : prefixe, fenetre (defaut la
      fenetre globale), delaiReponse en ms (defaut 15000),
      messageSansReponse, surEtat(etat), surGeometrie(geometrie),
-     surGeometrieClavier(geometrie). */
+     surGeometrieClavier(geometrie), appliquerGeometrie true ou
+     options de appliquerGeometrieIframe, gardeSource (defaut
+     vrai, explorateur bridge.js : tout message hors parent
+     ignore). */
   function creerPontIframe(options) {
     const opts = options || {};
     const prefixe = opts.prefixe || "omc";
@@ -2238,6 +2451,8 @@ const HoteIframePartage = (() => {
     let prochainId = 1;
     const enAttente = new Map();
     let detruit = false;
+    let derniereGeometrie = null;
+    let derniereGeometrieClavier = null;
 
     function poster(message) {
       if (fenetre && fenetre.parent &&
@@ -2246,23 +2461,36 @@ const HoteIframePartage = (() => {
       }
     }
 
-    function intention(nom, payload) {
-      return new Promise((resolve) => {
+    /* Intention typee avec identifiant. options.surProgres
+       recoit les progres du parent par le meme identifiant,
+       explorateur telechargement-progres et recherche-etat.
+       La promesse porte .id et .annuler() : annulation par
+       identifiant envoyee au parent, qui la transmet au
+       gestionnaire par le contexte d'intention. */
+    function intention(nom, payload, optionsIntention) {
+      const id = prochainId++;
+      const promesse = new Promise((resolve) => {
         if (detruit) {
           resolve({ ok: false, message: messageSansReponse });
           return;
         }
-        const id = prochainId++;
         const minuteur = setTimeout(() => {
           if (enAttente.has(id)) {
             enAttente.delete(id);
             resolve({ ok: false, message: messageSansReponse });
           }
         }, delai);
-        enAttente.set(id, { resolve, minuteur });
+        enAttente.set(id, { resolve, minuteur,
+          surProgres: optionsIntention &&
+            optionsIntention.surProgres });
         poster({ type: prefixe + ":intention", id,
           intention: nom, payload: payload || {} });
       });
+      promesse.id = id;
+      promesse.annuler = () => {
+        poster({ type: prefixe + ":annulation", id });
+      };
+      return promesse;
     }
 
     /* Intention sans reponse attendue, identifiant zero, par
@@ -2276,15 +2504,47 @@ const HoteIframePartage = (() => {
       poster({ type: prefixe + ":etat-interface", etat });
     }
 
+    /* Focus et blur clavier signales au parent, explorateur
+       clavier-focus et clavier-blur : le parent sonde sa
+       geometrie dans les deux cas, descente suivie comme la
+       montee, sans passer par une intention a reponse. */
+    function signalerClavier(phase) {
+      if (phase !== "focus" && phase !== "blur") return;
+      poster({ type: prefixe + ":clavier-" + phase });
+    }
+
     function surMessage(e) {
+      /* Garde source parent, explorateur bridge.js : etat,
+         geometrie et resultats ne viennent que du parent. */
+      if (opts.gardeSource !== false && fenetre &&
+          fenetre.parent && e && e.source !== fenetre.parent) {
+        return;
+      }
       const data = (e && e.data) || {};
       if (data.type === prefixe + ":etat") {
         if (opts.surEtat) opts.surEtat(data.etat);
       } else if (data.type === prefixe + ":geometrie") {
-        if (opts.surGeometrie) opts.surGeometrie(data.geometrie);
+        /* Forme plate prouvee plus objet imbrique : fusion,
+           les champs plats gagnent, un seul objet livre. */
+        const geometrie = Object.assign({}, data.geometrie, data);
+        delete geometrie.type;
+        delete geometrie.geometrie;
+        derniereGeometrie = geometrie;
+        if (opts.appliquerGeometrie) {
+          appliquerGeometrieIframe(geometrie,
+            opts.appliquerGeometrie === true
+              ? { fenetre } : opts.appliquerGeometrie);
+        }
+        if (opts.surGeometrie) opts.surGeometrie(geometrie);
       } else if (data.type === prefixe + ":geometrie-clavier") {
+        derniereGeometrieClavier = data.geometrie;
         if (opts.surGeometrieClavier) {
           opts.surGeometrieClavier(data.geometrie);
+        }
+      } else if (data.type === prefixe + ":progres") {
+        const attente = enAttente.get(data.id);
+        if (attente && attente.surProgres) {
+          attente.surProgres(data.progres);
         }
       } else if (data.type === prefixe + ":resultat") {
         const attente = enAttente.get(data.id);
@@ -2304,8 +2564,11 @@ const HoteIframePartage = (() => {
       intention,
       notifier,
       signalerEtat,
+      signalerClavier,
       pret: () => poster({ type: prefixe + ":pret" }),
       enAttente: () => enAttente.size,
+      get geometrie() { return derniereGeometrie; },
+      get geometrieClavier() { return derniereGeometrieClavier; },
       detruire() {
         detruit = true;
         if (fenetre &&
@@ -2322,12 +2585,16 @@ const HoteIframePartage = (() => {
   }
 
   /* Hote cote parent. options : conteneur, documentIframe,
-     titre, prefixe, palette, classes {vue, cadre, feuille, actif},
-     etatInterfaceInitial, etatPourIframe(), surIntention(nom,
-     payload, hote), surEtatInterface(etat), avantDocument(),
-     apresDocument(), navigationNativeMasquee(),
-     geometrieHautBase, enregistrerEcouteur(cible, type, fn)
-     pour brancher registerDomEvent du plugin, sinon
+     titre, prefixe, palette, classes {vue, cadre, feuille,
+     actif, panneauOuvert, pleinEcran}, etatInterfaceInitial,
+     etatPourIframe(), surIntention(nom, payload, hote,
+     contexte {id, progres, annulation}), surEtatInterface(etat),
+     surPret(hote), avantDocument(), apresDocument(),
+     navigationNativeMasquee(), navigationNativeBloquante(),
+     variablesTheme [[cle, --variable]] en option, defaut les
+     quatre de l'explorateur, vueActive() garde du panneau
+     ouvert, geometrieHautBase, enregistrerEcouteur(cible,
+     type, fn) pour brancher registerDomEvent du plugin, sinon
      addEventListener avec nettoyage a detruire(). */
   function creerHoteIframe(options) {
     const opts = options || {};
@@ -2343,6 +2610,11 @@ const HoteIframePartage = (() => {
     let sondageClavier = null;
     let derniereSignatureClavier = null;
     let detruit = false;
+    let panneauOuvert = false;
+    let pleinEcran = false;
+    let dernierDocument = null;
+    let suspendreRafraichissement = false;
+    const annulations = new Map();
     const ecouteurs = [];
 
     function ecouter(cible, type, fn) {
@@ -2367,6 +2639,8 @@ const HoteIframePartage = (() => {
       let zoneSure = 0;
       let zoneSureBas = 0;
       let insetHautNatif = 0;
+      let hauteurBarreNative = 0;
+      let variablesTheme = {};
       if (doc && doc.body && win &&
           typeof win.getComputedStyle === "function") {
         const sonde = doc.createElement("div");
@@ -2384,6 +2658,23 @@ const HoteIframePartage = (() => {
         zoneSure = parseFloat(styleSonde.paddingTop) || 0;
         zoneSureBas = parseFloat(styleSonde.paddingBottom) || 0;
         insetHautNatif = parseFloat(styleSonde.marginTop) || 0;
+        /* Sonde complete explorateur : barre native lue et
+           transmise, plus variables theme du body dans la
+           meme passe, validees cote pont avant pose. */
+        hauteurBarreNative = Math.max(
+          parseFloat(styleSonde.marginBottom) || 0,
+          parseFloat(styleSonde.height) || 0);
+        const styleTheme = win.getComputedStyle(doc.body);
+        const listeTheme = opts.variablesTheme || [
+          ["background-primary", "--background-primary"],
+          ["text-normal", "--text-normal"],
+          ["interactive-accent", "--interactive-accent"],
+          ["modal-background", "--modal-background"]];
+        for (const paire of listeTheme) {
+          const valeur = styleTheme
+            .getPropertyValue(paire[1]).trim();
+          if (valeur) variablesTheme[paire[0]] = valeur;
+        }
         sonde.remove();
       }
       const rectEntete = entete && entete.getBoundingClientRect
@@ -2403,12 +2694,16 @@ const HoteIframePartage = (() => {
           ? groupeGauche.getBoundingClientRect().right : null,
         droiteEntete: groupeDroite
           ? groupeDroite.getBoundingClientRect().left : null,
-        zoneSure, zoneSureBas, insetHautNatif,
+        zoneSure, zoneSureBas, insetHautNatif, hauteurBarreNative,
+        variablesTheme,
         chromeNative: Boolean(doc && doc.body &&
           doc.body.classList.contains("has-native-chrome")),
         navNativeMasquee: typeof opts.navigationNativeMasquee ===
             "function"
           ? Boolean(opts.navigationNativeMasquee()) : false,
+        navNativeBloquante:
+          typeof opts.navigationNativeBloquante === "function"
+            ? Boolean(opts.navigationNativeBloquante()) : false,
       }, opts.geometrieHautBase);
       if (f && f.style) {
         f.style.setProperty("--omc-decalage-haut",
@@ -2427,8 +2722,85 @@ const HoteIframePartage = (() => {
     }
 
     function envoyerGeometrie() {
-      repondre({ type: prefixe + ":geometrie",
-        geometrie: geometrieHaut });
+      /* Forme plate prouvee explorateur, champs au niveau du
+         message, plus objet imbrique pour les consommateurs
+         existants du commun. */
+      repondre(Object.assign({ type: prefixe + ":geometrie" },
+        geometrieHaut, { geometrie: geometrieHaut }));
+    }
+
+    /* Panneau ouvert, fiche ou ajout, explorateur
+       majPanneauOuvert : en-tete Obsidian retire en fondu,
+       seulement si la vue est active quand la garde est
+       fournie, classe generique plus classe plugin en option. */
+    function setPanneauOuvert(ouvert) {
+      const actif = typeof opts.vueActive === "function"
+        ? Boolean(opts.vueActive()) : true;
+      panneauOuvert = Boolean(ouvert) && actif;
+      if (doc && doc.body && doc.body.classList) {
+        doc.body.classList.toggle("omc-panneau-ouvert",
+          panneauOuvert);
+        if (classes.panneauOuvert) {
+          doc.body.classList.toggle(classes.panneauOuvert,
+            panneauOuvert);
+        }
+      }
+      return panneauOuvert;
+    }
+
+    /* Plein ecran par-dessus l'en-tete, explorateur retro
+       plein : classe cadre generique, declencheur metier
+       laisse au pont et au plugin. */
+    function setPleinEcran(ouvert) {
+      pleinEcran = Boolean(ouvert);
+      if (iframe && iframe.classList) {
+        iframe.classList.toggle("omc-cadre-plein", pleinEcran);
+        if (classes.pleinEcran) {
+          iframe.classList.toggle(classes.pleinEcran, pleinEcran);
+        }
+      }
+      return pleinEcran;
+    }
+
+    /* Rechargement document garde, explorateur maj : HTML
+       identique jamais recharge, suspension pendant ecriture
+       ou couverture, resynchronisation silencieuse de la
+       reference sans recharger, fiche et defilement
+       preserves. Rend vrai si recharge. */
+    function majDocument(html, optionsMaj) {
+      const force = Boolean(optionsMaj && optionsMaj.force);
+      if (!iframe) return false;
+      if (!force && suspendreRafraichissement) return false;
+      if (!force && html === dernierDocument) return false;
+      dernierDocument = html;
+      iframe.srcdoc = html;
+      return true;
+    }
+    function setSuspension(suspendu) {
+      suspendreRafraichissement = Boolean(suspendu);
+      return suspendreRafraichissement;
+    }
+    function resynchroniserDocument(html) {
+      dernierDocument = html;
+      suspendreRafraichissement = false;
+    }
+
+    /* Progression et annulation par identifiant, cote hote. */
+    function progresser(id, progres) {
+      repondre({ type: prefixe + ":progres", id, progres });
+    }
+    function contexteAnnulation(id) {
+      if (!annulations.has(id)) {
+        annulations.set(id, { annule: false, ecouteurs: [] });
+      }
+      const entree = annulations.get(id);
+      return {
+        get annule() { return entree.annule; },
+        surAnnulation(fn) {
+          if (entree.annule) fn();
+          else entree.ecouteurs.push(fn);
+        },
+      };
     }
 
     function geometrieClavierParent() {
@@ -2496,8 +2868,35 @@ const HoteIframePartage = (() => {
       if (!iframe || !e || e.source !== iframe.contentWindow) return;
       const data = e.data || {};
       if (data.type === prefixe + ":pret") {
+        /* Handshake complet explorateur : geometrie haut
+           recalculee, etat pousse, etat detail metier par
+           surPret, signature clavier remise a null puis
+           geometrie clavier envoyee raison pret, le pont
+           demarre avec sa reference. */
         appliquerGeometrieHaut();
         await envoyerEtat();
+        if (opts.surPret) await opts.surPret(hote);
+        derniereSignatureClavier = null;
+        envoyerGeometrieClavier("pret");
+        return;
+      }
+      if (data.type === prefixe + ":clavier-focus") {
+        envoyerGeometrieClavier("focus");
+        sonderGeometrieClavier();
+        return;
+      }
+      if (data.type === prefixe + ":clavier-blur") {
+        sonderGeometrieClavier();
+        return;
+      }
+      if (data.type === prefixe + ":annulation") {
+        const entree = annulations.get(data.id) ||
+          { annule: false, ecouteurs: [] };
+        entree.annule = true;
+        annulations.set(data.id, entree);
+        for (const fn of entree.ecouteurs.splice(0)) {
+          try { fn(); } catch (e) { /* annulation best effort */ }
+        }
         return;
       }
       if (data.type === prefixe + ":etat-interface") {
@@ -2507,14 +2906,19 @@ const HoteIframePartage = (() => {
       }
       if (data.type !== prefixe + ":intention") return;
       let resultat;
+      const contexte = { id: data.id || 0,
+        progres: (progres) => progresser(data.id, progres),
+        annulation: contexteAnnulation(data.id || 0) };
       try {
         resultat = typeof opts.surIntention === "function"
           ? await opts.surIntention(data.intention,
-              data.payload || {}, hote)
+              data.payload || {}, hote, contexte)
           : { ok: false, message: "Intention inconnue." };
       } catch (error) {
         resultat = { ok: false,
           message: (error && error.message) || "Échec." };
+      } finally {
+        annulations.delete(data.id || 0);
       }
       if (data.id) {
         repondre({ type: prefixe + ":resultat",
@@ -2577,7 +2981,8 @@ const HoteIframePartage = (() => {
       }
       if (opts.avantDocument) opts.avantDocument(hote);
       appliquerGeometrieHaut();
-      if (iframe) iframe.srcdoc = opts.documentIframe || "";
+      dernierDocument = opts.documentIframe || "";
+      if (iframe) iframe.srcdoc = dernierDocument;
       if (opts.apresDocument) opts.apresDocument(hote);
       return iframe;
     }
@@ -2600,13 +3005,24 @@ const HoteIframePartage = (() => {
         f.classList.remove("omc-feuille");
         if (classes.feuille) f.classList.remove(classes.feuille);
       }
-      if (doc && doc.body && classes.actif) {
-        doc.body.classList.remove(classes.actif);
+      /* Variables de decalage retirees aussi, residu nomme
+         par l'audit des deux cotes. */
+      if (f && f.style && f.style.removeProperty) {
+        f.style.removeProperty("--omc-decalage-haut");
+        f.style.removeProperty("--decalage-haut-obsidian");
       }
-      if (doc && doc.body) doc.body.classList.remove("omc-actif");
-      if (doc && doc.body) {
-        doc.body.classList.remove("omc-panneau-ouvert");
+      if (iframe && iframe.classList) {
+        iframe.classList.remove("omc-cadre-plein");
+        if (classes.pleinEcran) {
+          iframe.classList.remove(classes.pleinEcran);
+        }
       }
+      panneauOuvert = false;
+      pleinEcran = false;
+      suspendreRafraichissement = false;
+      annulations.clear();
+      nettoyerChromePlugin({ document: doc,
+        classes: [classes.actif, classes.panneauOuvert] });
       if (conteneur && conteneur.classList) {
         conteneur.classList.remove("omc");
         conteneur.classList.remove("omc-vue-hote");
@@ -2634,15 +3050,76 @@ const HoteIframePartage = (() => {
       envoyerEtat,
       repondre,
       geometrieClavierParent,
+      setPanneauOuvert,
+      setPleinEcran,
+      majDocument,
+      setSuspension,
+      resynchroniserDocument,
+      progresser,
       get iframe() { return iframe; },
       get etatInterface() { return etatInterface; },
       get geometrieHaut() { return geometrieHaut; },
+      get panneauOuvert() { return panneauOuvert; },
+      get pleinEcran() { return pleinEcran; },
+      get suspendu() { return suspendreRafraichissement; },
     };
     return hote;
   }
 
+  /* Branchement workspace, explorateur onload : feuille
+     active et layout repoussent chrome et geometrie toutes
+     vues, layout pret et restauration initiale en crochets.
+     options : app, vueType, registerEvent(ev), surChrome(),
+     surGeometrieToutesVues(), surRestaurationInitiale().
+     Sans registerEvent, branchement direct sans nettoyage
+     automatique, a reserver aux tests. */
+  function brancherWorkspace(options) {
+    const opts = options || {};
+    const app = opts.app;
+    const workspace = app && app.workspace;
+    if (!workspace || typeof workspace.on !== "function") {
+      return false;
+    }
+    const brancher = (nom, fn) => {
+      const ev = workspace.on(nom, fn);
+      if (typeof opts.registerEvent === "function" && ev) {
+        opts.registerEvent(ev);
+      }
+    };
+    brancher("active-leaf-change", () => {
+      if (opts.surChrome) opts.surChrome();
+    });
+    brancher("layout-change", () => {
+      if (opts.surGeometrieToutesVues) {
+        opts.surGeometrieToutesVues();
+      } else if (opts.vueType &&
+          typeof workspace.getLeavesOfType === "function") {
+        for (const feuille of workspace.getLeavesOfType(opts.vueType)) {
+          const vue = feuille && feuille.view;
+          if (vue && vue.appliquerGeometrieHaut) {
+            vue.appliquerGeometrieHaut();
+            if (vue.envoyerGeometrie) vue.envoyerGeometrie();
+          }
+        }
+      }
+      if (opts.surChrome) opts.surChrome();
+    });
+    if (opts.surRestaurationInitiale) {
+      opts.surRestaurationInitiale();
+    }
+    if (typeof workspace.onLayoutReady === "function") {
+      workspace.onLayoutReady(() => {
+        if (opts.surChrome) opts.surChrome();
+      });
+    }
+    return true;
+  }
+
   return { calculerGeometrieHaut, calculerGeometrieClavier,
-    signatureGeometrieClavier, creerPontIframe, creerHoteIframe };
+    signatureGeometrieClavier, jsonPourScript,
+    remplacerMarqueurs, appliquerGeometrieIframe,
+    nettoyerChromePlugin, brancherWorkspace,
+    creerPontIframe, creerHoteIframe };
 })();
 
 
@@ -3267,7 +3744,8 @@ const ChatPartage = (() => {
    *   si ok est faux ou si ca leve, champ vide et statut si ok
    * - onAnnuler() pour le bouton Annuler du statut
    * - clavier {anticipation, hauteurApprise,
-   *   onHauteurApprise(hauteur), onFocus, onBlur} anticipation
+   *   onHauteurApprise(hauteur, diagnostic), onDiagnostic(
+   *   diagnostic, hauteur, appris), onFocus, onBlur} anticipation
    *   par defaut pour l'iframe, false en DOM direct ou le
    *   viewport retreci porte deja la barre : aucun transform
    *   ni apprentissage, onFocus et onBlur toujours appeles, le
@@ -3452,6 +3930,38 @@ const ChatPartage = (() => {
     let minuteurApprentissage = null;
     let hauteurApprise = clavier.hauteurApprise > 0
       ? clavier.hauteurApprise : null;
+    /* Diagnostic clavier borne, explorateur bridge.js :
+       entrees horodatees depuis le focus, 40 maximum, valeurs
+       brutes iframe et parent, persiste par le plugin en
+       option. Sans lui, le prochain defaut clavier redevient
+       une hypothese. */
+    let diagnosticClavier = [];
+    let debutFocus = 0;
+    function maintenantMs() {
+      return typeof performance !== "undefined" && performance.now
+        ? performance.now() : Date.now();
+    }
+    function diagClavier(quoi) {
+      diagnosticClavier.push(
+        Math.round(maintenantMs() - debutFocus) + " ms " + quoi);
+      if (diagnosticClavier.length > 40) diagnosticClavier.shift();
+    }
+    function brutIframe() {
+      const vv = win && win.visualViewport;
+      return "iframe innerH " + (win ? win.innerHeight : "?") +
+        " vv " + (vv ? Math.round(vv.height) + "/" +
+          Math.round(vv.offsetTop) : "absent");
+    }
+    function brutParent() {
+      const g = geometrieParent;
+      if (!g) return "parent absent";
+      return "parent innerH " + g.innerH + " vv " +
+        (g.vvH === null || g.vvH === undefined ? "absent"
+          : Math.round(g.vvH) + "/" + Math.round(g.vvOffsetTop || 0)) +
+        " iframe " + Math.round(g.iframeTop) + ".." +
+        Math.round(g.iframeBottom) + " basVisible " +
+        Math.round(g.basVisible) + " leveeIframe " + g.leveeIframe;
+    }
 
     function transformActuel() {
       if (!win || !win.getComputedStyle) return 0;
@@ -3482,6 +3992,7 @@ const ChatPartage = (() => {
       barre.style.transitionDuration = duree || "";
       barre.style.transform = hauteur !== 0
         ? "translateY(" + (-hauteur) + "px)" : "";
+      if (champActif) diagClavier("barre vers " + hauteur);
     }
     function apprendreClavier() {
       minuteurApprentissage = null;
@@ -3497,8 +4008,16 @@ const ChatPartage = (() => {
       } else if (levee !== null && levee > 0) {
         hauteurApprise = levee + reserveChat();
       }
+      diagClavier("mesure retrecissement " + retreci +
+        " levee " + levee + ", amorce " + hauteurAmorce +
+        ", " + brutIframe() + ", " + brutParent());
+      const diagnostic = diagnosticClavier.join("\n");
       if (hauteurApprise && clavier.onHauteurApprise) {
-        clavier.onHauteurApprise(hauteurApprise);
+        clavier.onHauteurApprise(hauteurApprise, diagnostic);
+      }
+      if (clavier.onDiagnostic) {
+        clavier.onDiagnostic(diagnostic, hauteurApprise,
+          hauteurApprise !== null);
       }
     }
     barre.surGeometrie = function (geometrie) {
@@ -3509,28 +4028,44 @@ const ChatPartage = (() => {
         if (retreci <= 8) {
           enFermeture = false;
           placerBarre(0, "0s");
+          diagClavier("geometrie iframe regrossie, " +
+            "transform relache");
         }
         return;
       }
       if (!champActif) return;
       if (retreci > 8) {
-        placerBarre(hauteurAmorce - reserveChat() - retreci, "0s");
+        const cible = hauteurAmorce - reserveChat() - retreci;
+        diagClavier("geometrie retrecissement " + retreci +
+          " cible " + cible + ", " + brutParent());
+        placerBarre(cible, "0s");
         return;
       }
       if (barre.getBoundingClientRect) {
         const levee = calculerLevee(geometrieParent,
           barre.getBoundingClientRect().bottom - transformActuel());
+        diagClavier("geometrie levee " + levee + ", " +
+          brutParent());
         if (levee !== null && levee > 0) placerBarre(levee, ".18s");
       }
     };
     champ.addEventListener("focus", () => {
       champActif = true;
+      debutFocus = maintenantMs();
+      diagnosticClavier = [];
+      if (doc.body && doc.body.classList) {
+        doc.body.classList.add("clavier-actif");
+      }
       enFermeture = false;
       if (anticipation) {
         hauteurReference = Math.max(win ? win.innerHeight : 0,
           geometrieParent && geometrieParent.iframeH
             ? geometrieParent.iframeH : 0);
         hauteurAmorce = hauteurApprise || 328;
+        diagClavier("focus, amorce " + hauteurAmorce +
+          (hauteurApprise ? " apprise" : " 328 mesuree, a apprendre") +
+          " reference " + hauteurReference + ", " +
+          brutIframe() + ", " + brutParent());
         placerBarre(Math.max(0, hauteurAmorce - reserveChat()), ".25s");
         if (win && win.setTimeout) {
           if (minuteurApprentissage) {
@@ -3543,6 +4078,10 @@ const ChatPartage = (() => {
     });
     champ.addEventListener("blur", () => {
       champActif = false;
+      if (doc.body && doc.body.classList) {
+        doc.body.classList.remove("clavier-actif");
+      }
+      diagClavier("blur");
       if (anticipation) {
         if (win && minuteurApprentissage) {
           win.clearTimeout(minuteurApprentissage);
@@ -3573,7 +4112,11 @@ const ChatPartage = (() => {
       if (segmenteEl && segmenteEl.maj) segmenteEl.maj(key);
       majPlaceholder();
     };
+    barre.diagnosticClavier = () => diagnosticClavier.slice();
     barre.detruire = function () {
+      if (doc.body && doc.body.classList) {
+        doc.body.classList.remove("clavier-actif");
+      }
       if (win && minuteurApprentissage) {
         win.clearTimeout(minuteurApprentissage);
       }
@@ -6306,22 +6849,18 @@ async function applyAssetFonts(fonts, env) {
 
 function assetsStateLabel(state) {
   if (!state || state.status === "inconnu") {
-    return "Assets pas encore chargés.";
+    return "Non chargés";
   }
   const folder = state.folder || DEFAULT_SETTINGS.assetsFolder;
   if (state.status === "ok" || state.status === "partial") {
-    let label =
-      "Assets chargés depuis " + folder + " : " + state.fontCount +
-      " polices, " + state.iconCount + " icônes.";
+    let label = folder + " : " + state.fontCount +
+      " polices, " + state.iconCount + " icônes";
     if (state.status === "partial" && state.errors.length) {
-      label += " Manquants : " + state.errors.join(" ; ") + ".";
+      label += ". Manquants : " + state.errors.join(" ; ");
     }
     return label;
   }
-  return (
-    "Assets en repli, rendu générique conservé. Manifeste absent ou " +
-    "illisible dans " + folder + "."
-  );
+  return "Repli générique, manifeste absent ou illisible : " + folder;
 }
 
 // ---------------------------------------------------------------------------
@@ -7186,7 +7725,7 @@ function suggestionsIcones(assetsState) {
       cible: jetonIcone(cle, nom),
       titre: nom,
       detail: jetonIcone(cle, nom) +
-        (inner ? "" : ", repli générique, assets non chargés"),
+        (inner ? "" : ", repli"),
       cle: AutocompletePartage.normaliserRecherche(nom + " " + cle),
       apercuHtml: inner
         ? '<svg viewBox="0 0 100 100" aria-hidden="true">' +
@@ -7424,11 +7963,10 @@ function buildSheetHtml(core, cards, title, assets) {
     '<div class="cm-sheet-grid">',
     faces,
     "</div>",
-    '<p class="cm-sheet-note">Planche générée depuis le même arbre que la fiche. ' +
-      "Vérifier l'échelle réelle et les marges de l'imprimante avant tout tirage définitif : " +
-      "ce fichier ne garantit ni le fond perdu ni la taille physique exacte.</p>",
+    '<p class="cm-sheet-note">Vérifier échelle et marges avant ' +
+      "tirage : taille physique non garantie.</p>",
     licenses.length
-      ? '<details class="cm-sheet-licenses"><summary>Licences des polices embarquées</summary>' +
+      ? '<details class="cm-sheet-licenses"><summary>Licences polices</summary>' +
         licenses.map((entry) =>
           "<h2>" + escapeHtml(entry.file) + "</h2><pre>" +
           escapeHtml(entry.text) + "</pre>").join("\n") + "</details>"
@@ -7616,6 +8154,9 @@ function h(tag, className, text) {
     }
 
     surGeometrieClavier(geometrie) {
+      /* Reference clavier du handshake pret conservee, la
+         barre chat la recoit a sa creation. */
+      this.env.geometrieClavier = geometrie;
       if (this.barreChat && this.barreChat.surGeometrie) {
         this.barreChat.surGeometrie(geometrie);
       }
@@ -7704,7 +8245,7 @@ function h(tag, className, text) {
           this.render();
         }
       } else {
-        this.env.notice("Card Maker : lecture impossible. " +
+        this.env.notice("Lecture impossible : " +
           ((resultat && resultat.message) || ""));
         this.render();
       }
@@ -7825,7 +8366,7 @@ function h(tag, className, text) {
         },
         git: { onClick: () => this.env.intention("panneau-git", {}) },
         fermer: {
-          label: "Fermer Card Maker",
+          label: "Fermer",
           onClick: () => this.env.intention("fermer", {}),
         },
       });
@@ -7841,8 +8382,7 @@ function h(tag, className, text) {
           this.vueCartes === "grille" ? "true" : "false");
         bascule.setAttribute("aria-label",
           this.vueCartes === "liste"
-            ? "Afficher les cartes en grille"
-            : "Afficher les cartes en liste");
+            ? "Grille" : "Liste");
         utilitaire.querySelector(".omc-utilitaire-gauche")
           .appendChild(bascule);
       }
@@ -7854,7 +8394,7 @@ function h(tag, className, text) {
 
       shell.appendChild(ComposantsPartages.dock({
         document, icone: iconePartagee,
-        ariaLabel: "Vues Card Maker",
+        ariaLabel: "Vues",
         actif: this.onglet,
         onglets: ONGLETS.map((onglet) => ({
           key: onglet.key,
@@ -7887,7 +8427,7 @@ function h(tag, className, text) {
       const filtrees = applyFilters(this.cards, this.filters).length;
       const familles = [{
         key: "tri",
-        label: "Tri des cartes",
+        label: "Tri",
         valeurs: TRIS.map((tri) => ({
           valeur: tri.value,
           label: tri.label,
@@ -7922,13 +8462,13 @@ function h(tag, className, text) {
         document, icone: iconePartagee,
         recherche: {
           valeur: this.filters.search,
-          placeholder: "Nom, id, texte, tag, questions",
+          placeholder: "Rechercher",
           onInput: (valeur) => {
             this.filters.search = valeur;
             this.majPanneauEtListe();
           },
         },
-        compte: filtrees + " sur " + this.cards.length + " cartes",
+        compte: filtrees + "/" + this.cards.length,
         familles,
         actions: [
           { label: "Réinitialiser", icone: "reinitialiser",
@@ -8073,7 +8613,7 @@ function h(tag, className, text) {
         meta: this.metaCarte(card),
         pastilles,
         position: position || null,
-        ariaLabel: "Ouvrir " + (card.nom || card.id || card.path),
+        ariaLabel: card.nom || card.id || card.path,
         onClick: () => this.ouvrirFiche(card.path, liste),
       });
       row.dataset.path = card.path;
@@ -8092,22 +8632,20 @@ function h(tag, className, text) {
       const file = fileEnCours(this.cards);
       this.entete(shell, "En cours",
         counts.aReviser + " à réviser · " + counts.avecQuestions +
-        " avec questions pending · " + file.length + " en cours sur " +
-        counts.total + ", sans doublon");
+        " questions · " + file.length + "/" + counts.total);
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
         body.appendChild(h("div", "omc-vide",
-          "Aucune carte dans le dossier « " + this.env.settings.cardsFolder +
-          " ». Vérifiez le dossier dans les réglages."));
+          "Aucune carte : " + this.env.settings.cardsFolder));
       } else if (file.length === 0) {
         body.appendChild(h("div", "omc-vide",
-          "Rien en cours : aucune carte à réviser, aucune question pending."));
+          "Rien en cours"));
       }
       const observateur = this.creerObservateurFaces();
       const contexte = { type: "file", liste: file.map((c) => c.path) };
       file.forEach((card, index) => {
         body.appendChild(this.rangeeCarte(card, observateur,
-          (index + 1) + " sur " + file.length, contexte));
+          (index + 1) + "/" + file.length, contexte));
       });
       shell.appendChild(body);
     }
@@ -8117,15 +8655,13 @@ function h(tag, className, text) {
     renderCartes(shell) {
       const filtrees = this.filteredCards();
       this.entete(shell, "Cartes",
-        filtrees.length + " sur " + this.cards.length + " cartes · " +
-        (this.vueCartes === "liste" ? "liste" : "grille"));
+        filtrees.length + "/" + this.cards.length + " cartes");
       const body = h("div", "omc-liste");
       if (this.cards.length === 0) {
         body.appendChild(h("div", "omc-vide",
-          "Aucune carte dans le dossier « " + this.env.settings.cardsFolder +
-          " ». Vérifiez le dossier dans les réglages."));
+          "Aucune carte : " + this.env.settings.cardsFolder));
       } else if (filtrees.length === 0) {
-        body.appendChild(h("div", "omc-vide", "Aucune carte ne correspond aux filtres."));
+        body.appendChild(h("div", "omc-vide", "Aucune carte"));
       }
       const observateur = this.creerObservateurFaces();
       const contexte = { type: "filtre", liste: filtrees.map((c) => c.path) };
@@ -8142,7 +8678,7 @@ function h(tag, className, text) {
           (card.path === this.surlignePath ? " cm-rangee-surlignee" : ""));
         item.type = "button";
         item.dataset.path = card.path;
-        item.setAttribute("aria-label", "Ouvrir " + (card.nom || card.id || card.path));
+        item.setAttribute("aria-label", card.nom || card.id || card.path);
         item.appendChild(this.slotFace(card, "cm-face-slot", observateur));
         const caption = h("span", "cm-caption");
         caption.appendChild(h("span", "cm-caption-id", card.id || ""));
@@ -8172,7 +8708,7 @@ function h(tag, className, text) {
       const sets = setsResume(this.cards);
       this.entete(shell, "Sets", sets.length + " sets · " + this.cards.length + " cartes");
       const body = h("div", "omc-liste");
-      if (!sets.length) body.appendChild(h("div", "omc-vide", "Aucun set dans les cartes lues."));
+      if (!sets.length) body.appendChild(h("div", "omc-vide", "Aucun set"));
       for (const set of sets) {
         const formes = Object.entries(set.formes)
           .sort((a, b) => Object.keys(FORMES_LABELS).indexOf(a[0]) -
@@ -8182,12 +8718,11 @@ function h(tag, className, text) {
         const rangee = h("button", "cm-set-rangee");
         rangee.type = "button";
         rangee.dataset.set = set.nom;
-        rangee.setAttribute("aria-label",
-          "Ouvrir le set " + set.nom + " dans Cartes");
+        rangee.setAttribute("aria-label", set.nom);
         const tete = h("span", "cm-set-tete");
         tete.appendChild(h("span", "cm-set-nom", set.nom));
         tete.appendChild(ComposantsPartages.pastille(document,
-          set.approuvees + " sur " + set.total + " approuvées", "accent2"));
+          set.approuvees + "/" + set.total + " approuvées", "accent2"));
         rangee.appendChild(tete);
         rangee.appendChild(h("span", "cm-set-detail",
           formes +
@@ -8215,15 +8750,14 @@ function h(tag, className, text) {
       const filtrees = applyFilters(this.cards, this.filters);
       const counts = counters(filtrees);
       this.entete(shell, "Aperçu",
-        filtrees.length + " sur " + this.cards.length +
-        " cartes selon les filtres");
+        filtrees.length + "/" + this.cards.length + " cartes");
       const body = h("div", "omc-liste");
       const resume = h("section", "cm-apercu-resume");
       const tuiles = [
         [String(counts.total), "cartes"],
         [String(counts.aReviser), "à réviser"],
         [String(counts.approuvees), "approuvées"],
-        [String(counts.questions), "questions pending sur " +
+        [String(counts.questions), "questions, " +
           counts.avecQuestions + " cartes"],
       ];
       for (const [valeur, label] of tuiles) {
@@ -8387,33 +8921,27 @@ function h(tag, className, text) {
         classe: "cm-fiche-livre" +
           (options && options.sansAnimation
             ? " cm-fiche-sans-entree" : ""),
-        ariaLabel: "Fiche " + (card.nom || card.id || ""),
+        ariaLabel: card.nom || card.id || "",
         sur: STATUT_LABELS[statutBrouillon] || statutBrouillon ||
           "Sans statut",
         titre: "",
         onFermer: () => this.fermerFiche(),
-        fermerLabel: "Retour à la liste",
+        fermerLabel: "Retour",
       });
       const sur = fiche.querySelector(".omc-fiche-sur");
       if (sur) sur.classList.add("cm-fiche-statut",
         "cm-fiche-statut-" + (statutBrouillon || "inconnu"));
       const scroll = fiche.scroll;
-      if (!this.env.settings.writeEnabled) {
-        scroll.appendChild(h("div", "cm-banner",
-          "Écriture désactivée dans les réglages. Tu peux préparer " +
-          "tes modifications et tes réponses, rien ne sera écrit " +
-          "tant qu'elle n'est pas activée."));
-      }
       scroll.appendChild(this.renderHero(card));
       if (this.derniereReponse && this.derniereReponse.path === card.path) {
         const bandeau = h("div", "cm-banner cm-banner-annuler");
         bandeau.appendChild(h("span", "",
-          "Réponse enregistrée, question fermée."));
+          "Réponse enregistrée"));
         const annuler = button("cm-btn-annuler-reponse", "Annuler", () =>
           this.annulerDerniereReponse(card));
         annuler.disabled = !this.env.settings.writeEnabled;
         if (annuler.disabled) {
-          annuler.title = "Écriture désactivée dans les réglages";
+          annuler.title = "Écriture désactivée";
         }
         bandeau.appendChild(annuler);
         scroll.appendChild(bandeau);
@@ -8471,8 +8999,7 @@ function h(tag, className, text) {
         pastilleLabel.textContent = pleine ? "Réduire" : "Agrandir";
         face.setAttribute("aria-pressed", pleine ? "true" : "false");
         face.setAttribute("aria-label", pleine
-          ? "Réduire la face de la carte"
-          : "Agrandir la face de la carte");
+          ? "Réduire" : "Agrandir");
       };
       poserEtatFace();
       face.addEventListener("click", () => {
@@ -8665,7 +9192,7 @@ function h(tag, className, text) {
       const courante = this.questionCourante(card);
       const section = h("section", "cm-questions-restantes");
       section.appendChild(h("h3", "cm-section-title",
-        "Questions restantes · " + card.questionsOuvertes.length));
+        "Questions · " + card.questionsOuvertes.length));
       card.questionsOuvertes.forEach((question, index) => {
         const active = courante && question.texte === courante.texte;
         const row = h("button", "cm-question-item cm-question-bouton" +
@@ -8677,11 +9204,7 @@ function h(tag, className, text) {
           (index + 1) + ". " + question.texte));
         if (question.attribution) {
           row.appendChild(h("span", "cm-attribution",
-            "Source : " + question.attribution));
-        }
-        if (active) {
-          row.appendChild(h("span", "cm-question-dans-chat",
-            "Dans le chat ci-dessous"));
+            question.attribution));
         }
         row.addEventListener("click", () => {
           this.capturerBrouillon();
@@ -8717,30 +9240,34 @@ function h(tag, className, text) {
         document,
         classe: "cm-chat-question",
         question: {
-          label: (plusRecente
-            ? "Question la plus récente · "
-            : "Question choisie · ") + (index + 1) + " sur " + total,
+          label: "Question " + (index + 1) + "/" + total,
           texte: question.texte,
         },
-        placeholder: "Écris ta réponse",
+        placeholder: "Réponse",
         disabled: !writeEnabled,
-        labels: { envoyer: "Envoyer la réponse" },
+        labels: { envoyer: "Envoyer" },
         clavier: {
           // Iframe comme l'explorateur : anticipation de la
           // hauteur apprise au focus, le parent transmet la
           // geometrie et le transform se relache quand
           // l'iframe retrecit. Hauteur persistee par le parent.
           hauteurApprise: this.env.hauteurClavier || 0,
-          onHauteurApprise: (hauteur) => {
+          onHauteurApprise: (hauteur, diagnostic) => {
             this.env.hauteurClavier = hauteur;
-            this.env.intention("hauteur-clavier", { hauteur });
+            this.env.intention("hauteur-clavier",
+              { hauteur, diagnostic });
           },
           onFocus: () => {
             const shell = this.contentEl.querySelector(".cm-shell");
             if (shell) shell.classList.add("omc-clavier-natif");
-            this.env.intention("clavier-focus", {});
+            if (this.env.signalerClavier) {
+              this.env.signalerClavier("focus");
+            }
           },
           onBlur: () => {
+            if (this.env.signalerClavier) {
+              this.env.signalerClavier("blur");
+            }
             const win = this.contentEl.ownerDocument.defaultView;
             const retirer = () => {
               if (this.contentEl.ownerDocument.activeElement ===
@@ -8755,7 +9282,7 @@ function h(tag, className, text) {
         onSend: (texte) => {
           if (!writeEnabled) {
             return { ok: false,
-              message: "Écriture désactivée dans les réglages." };
+              message: "Écriture désactivée" };
           }
           this.brouillonChat[cle] = barre.champ.value;
           let resultat;
@@ -8763,12 +9290,12 @@ function h(tag, className, text) {
             resultat = buildReponseQuestion(card.rawContent, card,
               question, texte);
           } catch (error) {
-            this.env.notice("Card Maker : " + (error && error.message));
+            this.env.notice(error && error.message);
             return { ok: false,
               message: (error && error.message) || "Réponse refusée." };
           }
           this.proposeWriteContenu(card, resultat.content,
-            "Réponse à la question de " + (card.nom || card.id || card.path),
+            "Répondre · " + (card.nom || card.id || card.path),
             false, {
               type: "reponse",
               question: question.texte,
@@ -8778,25 +9305,25 @@ function h(tag, className, text) {
           return { ok: true, message: "" };
         },
       });
-      barre.setAttribute("aria-label", "Répondre à la question pending");
+      barre.setAttribute("aria-label", "Réponse");
       this.barreChat = barre;
+      if (this.env.geometrieClavier) {
+        barre.surGeometrie(this.env.geometrieClavier);
+      }
 
-      const raison = h("p", "cm-chat-raison",
-        writeEnabled
-          ? "Entrée envoie, Maj+Entrée garde le saut de ligne. [[ lie une carte, @ insère une icône."
-          : "Écriture désactivée dans les réglages : l'envoi reste " +
-            "désactivé, ta réponse est gardée en brouillon.");
-      barre.appendChild(raison);
+      if (!writeEnabled) {
+        barre.appendChild(h("p", "cm-chat-raison",
+          "Écriture désactivée, brouillon gardé"));
+      }
 
       // Brouillon de cette question, restaure sans declencher
       // l'autocomplete, envoi recalcule a la main.
       barre.champ.value = this.brouillonChat[cle] || "";
       barre.champ.setAttribute("aria-label",
-        "Ta réponse à la question pending");
+        "Réponse");
       barre.envoyer.disabled = !barre.champ.value.trim() || !writeEnabled;
       barre.envoyer.title = writeEnabled
-        ? "Envoyer la réponse"
-        : "Envoi désactivé, écriture désactivée dans les réglages";
+        ? "Envoyer" : "Écriture désactivée";
       barre.champ.addEventListener("input", () => {
         this.brouillonChat[cle] = barre.champ.value;
         const shell = this.contentEl.querySelector(".cm-shell");
@@ -8852,8 +9379,7 @@ function h(tag, className, text) {
               typeNouveau: "Icône",
               creerAvecTexte: (texte) =>
                 "Créer l'icône « " + texte + " »",
-              detailNouveau: "Entrée nommée au manifeste assets, " +
-                "repli générique visible tant qu'aucun SVG réel",
+              detailNouveau: "Repli générique",
               echecCreation: "Création d'icône impossible.",
             }
           : null,
@@ -8895,7 +9421,7 @@ function h(tag, className, text) {
         return;
       }
       this.derniereReponse = null;
-      this.env.notice("Réponse annulée, question rouverte.");
+      this.env.notice("Réponse annulée");
       this.appliquerEtat(resultat.etat, { force: true });
       this.questionChoisie = derniere.question;
       this.render();
@@ -8917,7 +9443,7 @@ function h(tag, className, text) {
         document, icone: iconePartagee,
         classe: modifie ? "" : "cm-barre-compacte",
         precedent: {
-          label: "Carte précédente",
+          label: "Précédente",
           disabled: !position || position.index === 0,
           onClick: () => this.allerCarteRelative(-1),
         },
@@ -8925,12 +9451,12 @@ function h(tag, className, text) {
           classe: "cm-btn-enregistrer",
           onClick: () => this.submitForm(card) } : null,
         suivant: {
-          label: "Carte suivante",
+          label: "Suivante",
           disabled: !position || position.index >= position.total - 1,
           onClick: () => this.allerCarteRelative(1),
         },
         position: position
-          ? (position.index + 1) + " sur " + position.total : null,
+          ? (position.index + 1) + "/" + position.total : null,
       });
     }
 
@@ -9061,7 +9587,7 @@ function h(tag, className, text) {
         form.appendChild(this.fieldRow("Points d'action",
           this.champTexte("points_action", card.points_action, "number")));
         if (card.forme !== "departement") {
-          form.appendChild(this.fieldRow("Choix de chantier",
+          form.appendChild(this.fieldRow("Chantier",
             this.champChips("choix_chantier", CHANTIERS, card.choix_chantier, true)));
         }
         form.appendChild(this.fieldRow("Caractéristique",
@@ -9071,12 +9597,12 @@ function h(tag, className, text) {
         form.appendChild(this.champBascule("badge_creux", "Badge creux", card.badge_creux));
       }
       if (card.forme === "projet") {
-        form.appendChild(this.fieldRow("Chemin de projet, séparé par des virgules",
+        form.appendChild(this.fieldRow("Chemin de projet",
           this.champTexte("projet_chemin",
             asArray(card.projet_chemin).map(asText).join(", "))));
       }
       if (card.forme === "departement") {
-        form.appendChild(this.fieldRow("Type de département",
+        form.appendChild(this.fieldRow("Département",
           this.champChips("departement_type", CHANTIERS, card.departement_type, false)));
         form.appendChild(this.champBascule("deblocage_dans_boite",
           "Déblocage dans la boîte", card.deblocage_dans_boite));
@@ -9085,7 +9611,7 @@ function h(tag, className, text) {
         form.appendChild(this.fieldRow("Coût", this.champTexte("cout", card.cout, "number")));
         form.appendChild(this.fieldRow("Intérêts",
           this.champChips("interets", CHANTIERS, card.interets, true)));
-        form.appendChild(this.fieldRow("Traits, un par ligne",
+        form.appendChild(this.fieldRow("Traits",
           this.champZone("traits", asArray(card.traits).map(asText).join("\n"), 3)));
         form.appendChild(this.fieldRow("Passif",
           this.champChips("passif", ["ap", "ep", "activer", "bureau"], card.passif, false)));
@@ -9095,15 +9621,15 @@ function h(tag, className, text) {
       if (card.forme === "type") {
         const stats = card.stats_depart || {};
         for (const caracteristique of CARACTERISTIQUES) {
-          form.appendChild(this.fieldRow("Stat de départ, " + caracteristique,
+          form.appendChild(this.fieldRow("Départ · " + caracteristique,
             this.champTexte("stats_depart." + caracteristique,
               stats[caracteristique], "number")));
         }
         const porte = card.porte || {};
-        form.appendChild(this.fieldRow("Porte, caractéristique",
+        form.appendChild(this.fieldRow("Porte",
           this.champChips("porte.caracteristique", CARACTERISTIQUES,
             porte.caracteristique, false)));
-        form.appendChild(this.fieldRow("Porte, minimum",
+        form.appendChild(this.fieldRow("Minimum",
           this.champTexte("porte.minimum", porte.minimum, "number")));
         const piste = asArray(card.piste);
         piste.forEach((etape, index) => {
@@ -9251,11 +9777,11 @@ function h(tag, className, text) {
       this.capturerBrouillon();
       const edits = this.extraireEdits(card);
       if (Object.keys(edits).length === 0) {
-        this.env.notice("Aucun changement à écrire.");
+        this.env.notice("Aucun changement");
         return;
       }
       this.proposeWrite(card, edits,
-        "Modification de " + (card.nom || card.id || card.path),
+        "Modifier · " + (card.nom || card.id || card.path),
         edits.statut === "approuvee");
     }
 
@@ -9268,7 +9794,7 @@ function h(tag, className, text) {
       try {
         newContent = buildUpdatedContent(card, edits);
       } catch (error) {
-        this.env.notice("Card Maker : " + (error && error.message));
+        this.env.notice(error && error.message);
         return;
       }
       this.proposeWriteContenu(card, newContent, label, approbation, null);
@@ -9279,7 +9805,7 @@ function h(tag, className, text) {
     // exact a annuler.
     proposeWriteContenu(card, newContent, label, approbation, options) {
       if (newContent === card.rawContent) {
-        this.env.notice("Aucun changement à écrire.");
+        this.env.notice("Aucun changement");
         this.render();
         return;
       }
@@ -9304,7 +9830,7 @@ function h(tag, className, text) {
       dialog.setAttribute("aria-modal", "true");
       dialog.appendChild(h("h3", "cm-section-title", pending.label));
       dialog.appendChild(h("p", "cm-dialog-text cm-dialog-fichier",
-        "Fichier : " + pending.path));
+        pending.path));
       if (pending.approbation && pending.questions.length > 0) {
         dialog.appendChild(h("p", "cm-dialog-text",
           "Cette carte a encore " + pending.questions.length +
@@ -9319,8 +9845,7 @@ function h(tag, className, text) {
       }
       if (!this.env.settings.writeEnabled) {
         dialog.appendChild(h("p", "cm-banner",
-          "Écriture désactivée dans les réglages : le bouton Écrire reste " +
-          "désactivé tant qu'elle n'est pas activée."));
+          "Écriture désactivée"));
       }
       const actions = h("div", "cm-dialog-actions");
       actions.appendChild(button("", "Annuler", () => {
@@ -9330,8 +9855,8 @@ function h(tag, className, text) {
       const confirm = button("cm-btn-ecrire", "Écrire", () => this.confirmWrite());
       confirm.disabled = !this.env.settings.writeEnabled;
       if (confirm.disabled) {
-        confirm.title = "Écriture désactivée dans les réglages";
-        confirm.setAttribute("aria-label", "Écrire, désactivé, écriture désactivée dans les réglages");
+        confirm.title = "Écriture désactivée";
+        confirm.setAttribute("aria-label", "Écrire, désactivée");
       }
       actions.appendChild(confirm);
       dialog.appendChild(actions);
@@ -9343,7 +9868,7 @@ function h(tag, className, text) {
       const pending = this.pendingWrite;
       if (!pending) return;
       if (!this.env.settings.writeEnabled) {
-        this.env.notice("Écriture désactivée dans les réglages Card Maker.");
+        this.env.notice("Écriture désactivée");
         return;
       }
       const resultat = await this.env.intention("ecrire", {
@@ -9366,12 +9891,11 @@ function h(tag, className, text) {
       }
       this.pendingWrite = null;
       if (pending.options && pending.options.type === "icone") {
-        this.env.notice("Icône enregistrée au manifeste, repli générique " +
-          "visible tant que le SVG réel n'est pas fourni.");
+        this.env.notice("Icône enregistrée, repli générique");
         this.appliquerEtat(resultat.etat, { force: true });
         return;
       }
-      this.env.notice("Écrit dans " + pending.path + ".");
+      this.env.notice("Écrit : " + pending.path);
       if (pending.options && pending.options.type === "reponse") {
         this.derniereReponse = {
           path: pending.path,
@@ -9416,16 +9940,16 @@ function h(tag, className, text) {
       draft.value = this.conflict.draftContent;
       dialog.appendChild(draft);
       const actions = h("div", "cm-dialog-actions");
-      actions.appendChild(button("", "Copier le brouillon", async () => {
+      actions.appendChild(button("", "Copier", async () => {
         try {
           await navigator.clipboard.writeText(this.conflict.draftContent);
-          this.env.notice("Brouillon copié.");
+          this.env.notice("Copié");
         } catch (error) {
           draft.select();
-          this.env.notice("Sélectionnez puis copiez le brouillon manuellement.");
+          this.env.notice("Copie manuelle du brouillon");
         }
       }));
-      actions.appendChild(button("cm-btn-ecrire", "Recharger la carte", async () => {
+      actions.appendChild(button("cm-btn-ecrire", "Recharger", async () => {
         this.conflict = null;
         this.editing = false;
         await this.reload(true);
@@ -9455,12 +9979,17 @@ function h(tag, className, text) {
       folder: "Cartes/assets", errors: [], fonts: [], icons: {} },
     hauteurClavier: 0,
     geometrie: { telephone: true },
+    geometrieClavier: null,
   };
   const interfaceCartes = new CardMakerInterface(racine, env);
   window.__CM_INTERFACE__ = interfaceCartes;
 
   const pont = HoteIframePartage.creerPontIframe({
     prefixe: "card-maker",
+    /* Geometrie appliquee par le pont commun, bornes,
+       planchers Dynamic Island, theme valide, classes chrome
+       dont nav-native-bloquante, audit 31 dec. 2026. */
+    appliquerGeometrie: true,
     surEtat: (etat) => interfaceCartes.appliquerEtat(etat, {}),
     surGeometrie: (geometrie) => {
       env.geometrie = geometrie || env.geometrie;
@@ -9469,6 +9998,7 @@ function h(tag, className, text) {
     surGeometrieClavier: (geometrie) =>
       interfaceCartes.surGeometrieClavier(geometrie),
   });
+  env.signalerClavier = (phase) => pont.signalerClavier(phase);
   env.notice = (message) => pont.notifier("notice", { message });
   env.signalerEtat = (etat) => pont.signalerEtat(etat);
   env.intention = (intention, payload) =>

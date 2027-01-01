@@ -31,7 +31,8 @@ sys.path.insert(0, str(BASE / "scripts"))
 from bundle_iframe import (sans_use_strict, section, sans_section,
                            retirer_exports_partages,
                            construire_document_iframe,
-                           verifier_interdits)
+                           en_couche_css, verifier_interdits,
+                           verifier_lookbehind)
 
 SHARED_ORDER = ["icones.js", "filtres.js", "chrome-natif.js",
                 "hote-iframe.js", "composants.js", "chat.js",
@@ -101,12 +102,17 @@ def construire():
         partages, bloc_core, pur.strip(), "const core = Core;",
         interface.strip(),
         pont.strip()])
+    # commun.css en couche cascade @layer omc, parent et
+    # iframe, comme l'explorateur : les regles locales hors
+    # couche gagnent, audit d'ecart 31 dec. 2026.
     document_iframe = construire_document_iframe(
         "Card Maker",
-        commun + "\n\n" + styles_iframe.strip(),
+        styles_iframe.strip(),
         script_iframe,
         racine_id="cm-racine",
-        interdits=["gradient", "text-overflow: ellipsis"])
+        styles_en_couche=commun,
+        controle_lookbehind=True, controle_degrade=True,
+        interdits=["text-overflow: ellipsis"])
 
     ui_parent = ui_parent.replace(
         "__DOCUMENT_IFRAME_JSON__",
@@ -161,9 +167,18 @@ def construire():
         + queue
     )
     verifier_interdits(main, ["gradient"], "main.js")
+    verifier_lookbehind(main, "main.js")
     (BASE / "main.js").write_text(main)
 
-    styles = commun + "\n\n" + styles_parent.strip() + "\n"
+    # Section hote du commun aussi hors couche cote parent :
+    # le CSS Obsidian non couche battrait la couche et
+    # rognerait l'iframe remontee, bande grise 31 dec. 2026.
+    # L'explorateur garde ses regles feuille locales hors
+    # couche pour la meme raison.
+    hote = section(commun, "/* __HOTE_DEBUT__ */",
+                   "/* __HOTE_FIN__ */", "hote commun")
+    styles = en_couche_css(commun).rstrip() + "\n\n" + \
+        hote.strip() + "\n\n" + styles_parent.strip() + "\n"
     verifier_interdits(styles, ["gradient", "text-overflow: ellipsis"],
                         "styles.css")
     (BASE / "styles.css").write_text(styles)
