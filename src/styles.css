@@ -91,10 +91,6 @@ html, body {
   color: var(--cm-orange-pale);
   border-color: var(--cm-orange-vif);
 }
-.omc-pastille-statut-confirmee {
-  background: var(--cm-surface-2);
-  color: var(--cm-texte-doux);
-}
 
 /* Bascule grille et liste : cellule extra du combo commun,
    aucun style local. */
@@ -322,7 +318,6 @@ html, body {
   color: var(--cm-orange-pale);
 }
 .cm-fiche-statut-approuvee { color: var(--cm-vert-pale); }
-.cm-fiche-statut-confirmee { color: var(--cm-texte-doux); }
 .omc-fiche-scroll {
   padding-bottom: calc(var(--cm-hauteur-bas, 96px) + 42px);
 }
@@ -597,6 +592,32 @@ html, body {
 }
 .cm-textarea { resize: vertical; }
 .cm-chips-formulaire .omc-chip { min-height: 42px; }
+/* Conception chantiers : bouton par chantier, requis a cote. */
+.cm-chantiers { display: flex; flex-direction: column; gap: 7px; }
+.cm-chantier-rangee { display: flex; gap: 8px; align-items: stretch; }
+.cm-chantier-bouton {
+  flex: 1 1 auto; min-width: 0; min-height: 46px;
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 13px; border: 1px solid var(--cm-bord);
+  border-radius: 13px; background: var(--cm-surface);
+  color: var(--cm-texte); font-size: 15px; font-weight: 650;
+  text-align: left; justify-content: flex-start;
+}
+.cm-chantier-actif {
+  border-color: var(--cm-orange);
+  background: var(--cm-orange-doux, var(--cm-surface));
+}
+.cm-chantier-pastille {
+  flex: 0 0 auto; width: 18px; height: 18px; border-radius: 5px;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+}
+.cm-chantier-nom { min-width: 0; }
+.cm-chantier-requis {
+  flex: 0 0 92px; width: 92px; text-align: center;
+}
+/* Saveur grossie, Nicolas 1er janv. 2027. */
+.cm-textarea-saveur { min-height: 152px; }
+
 .cm-chip-statut-approuvee.omc-chip-actif {
   background: var(--cm-vert-profond);
   border-color: var(--cm-vert);
@@ -606,11 +627,6 @@ html, body {
   background: var(--cm-orange);
   border-color: var(--cm-orange-vif);
   color: #fff;
-}
-.cm-chip-statut-confirmee.omc-chip-actif {
-  background: var(--cm-surface-2);
-  border-color: var(--cm-texte-doux);
-  color: var(--cm-texte);
 }
 .cm-bascule {
   display: flex;

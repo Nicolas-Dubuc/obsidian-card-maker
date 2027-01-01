@@ -663,6 +663,19 @@ function parseCardContent(path, content) {
       if (!card.saveur && parsed._saveur) { card.saveur = parsed._saveur; card.flavor = parsed._saveur; }
     } catch (e) { card.coreParseError = String(e && e.message || e); }
   }
+  card.statutBrut = statut;
+  if (card.statut === "confirmee") {
+    card.statut = "approuvee";
+    card.status = "approuvee";
+  }
+  // Obligatoire et badge creux, meme sens prouve : 7 cartes,
+  // toujours les deux ensemble, regles 22 nov. 2026, badge
+  // creux marque des obligatoires. Lecture tolerante OU,
+  // un seul controle, ecriture des deux champs en accord.
+  const obligatoire = Boolean(frontmatter.obligatoire ||
+    frontmatter.badge_creux);
+  card.obligatoire = obligatoire;
+  card.badge_creux = obligatoire;
   return card;
 }
 
@@ -672,12 +685,13 @@ function parseCardContent(path, content) {
 // vit dans nom, le chantier se derive de quatre champs.
 // ---------------------------------------------------------------------------
 
+// 1er janv. 2027, Nicolas : juste approuvee existe. Une note
+// confirmee se lit approuvee, jamais reecrite sans feu vert.
 const STATUTS = [
   { value: "a_reviser", label: "À réviser" },
   { value: "approuvee", label: "Approuvée" },
-  { value: "confirmee", label: "Confirmée" },
 ];
-const STATUT_LABELS = { a_reviser: "À réviser", approuvee: "Approuvée", confirmee: "Confirmée" };
+const STATUT_LABELS = { a_reviser: "À réviser", approuvee: "Approuvée" };
 const FORMES_LABELS = {
   evenement: "Événement", projet: "Projet", departement: "Département",
   employe: "Employé", type: "Type",
@@ -776,6 +790,68 @@ function coutCarte(card) {
 // Points d'action d'une carte, champ points_action. Zero est
 // une vraie valeur, absent ou illisible vaut null, jamais zero
 // invente.
+// Deblocage compose depuis la conception : bouton par chantier,
+// champ requis facultatif a cote, age requis separe. Ordre des
+// branches d'origine preserve, round trip sans changement
+// identique, branches inconnues conservees telles quelles.
+function branchesDeblocage(card) {
+  if (typeof Core !== "undefined" && Core && Core.parseDeblocage) {
+    return Core.parseDeblocage(card && card.deblocage);
+  }
+  return [];
+}
+function requisChantiers(card) {
+  const requis = {};
+  for (const [nom, niveau] of branchesDeblocage(card)) {
+    if (CHANTIERS.includes(nom)) requis[nom] = niveau;
+  }
+  return requis;
+}
+function ageRequis(card) {
+  for (const [nom, niveau] of branchesDeblocage(card)) {
+    if (nom.toLowerCase().indexOf("âge") === 0) return niveau;
+  }
+  const brut = String((card && card.deblocage) || "").trim();
+  return /^\d+$/.test(brut) ? Number(brut) : null;
+}
+function composerDeblocage(card, requis, ageReq) {
+  const brut = String((card && card.deblocage) || "").trim();
+  if (/^\d+$/.test(brut) && !Object.keys(requis || {}).length) {
+    return ageReq === "" || ageReq === null || ageReq === undefined
+      ? "" : String(ageReq);
+  }
+  const branches = [];
+  const vus = new Set();
+  for (const [nom, niveau] of branchesDeblocage(card)) {
+    if (CHANTIERS.includes(nom)) {
+      vus.add(nom);
+      const valeur = requis ? requis[nom] : niveau;
+      if (valeur !== "" && valeur !== null && valeur !== undefined) {
+        branches.push(nom + " " + valeur);
+      }
+    } else if (nom.toLowerCase().indexOf("âge") === 0) {
+      vus.add("âge");
+      if (ageReq !== "" && ageReq !== null && ageReq !== undefined) {
+        branches.push("âge " + ageReq);
+      }
+    } else {
+      branches.push(nom + " " + niveau);
+    }
+  }
+  for (const chantier of CHANTIERS) {
+    const valeur = requis ? requis[chantier] : undefined;
+    if (!vus.has(chantier) && valeur !== "" && valeur !== null &&
+        valeur !== undefined) {
+      branches.push(chantier + " " + valeur);
+    }
+  }
+  if (!vus.has("âge") && ageReq !== "" && ageReq !== null &&
+      ageReq !== undefined) {
+    branches.push("âge " + ageReq);
+  }
+  return branches.join(" ou ");
+}
+
 function pointsCarte(card) {
   if (!card || card.points_action === undefined ||
       card.points_action === null || card.points_action === "") return null;
@@ -860,7 +936,6 @@ function counters(cards) {
     total: cards.length,
     aReviser: cards.filter((card) => card.statut === "a_reviser").length,
     approuvees: cards.filter((card) => card.statut === "approuvee").length,
-    confirmees: cards.filter((card) => card.statut === "confirmee").length,
     questions: cards.reduce((sum, card) => sum + card.questionsOuvertes.length, 0),
     avecQuestions: cards.filter((card) => card.questionsOuvertes.length > 0).length,
   };
@@ -1413,7 +1488,7 @@ function setFrontmatterPiste(content, piste) {
  *           texte, saveur }
  * Seules les cles presentes dans edits sont touchees. Aucun champ
  * titre n'est jamais ecrit : un edit titre est redirige vers nom.
- * Le statut doit etre une des trois valeurs reelles.
+ * Le statut doit etre a_reviser ou approuvee.
  */
 function buildUpdatedContent(card, edits) {
   let content = card.rawContent;
@@ -1999,41 +2074,49 @@ function createPlugin(CoreInput, obsidianInput) {
       this.poserScrollListe(this.scrollParOnglet[key] || 0);
     }
 
-    // -- Panneau filtres du module composants : chips
-    // multi-choix, compte affiche egal compte resultant par
-    // bascule, recherche en tete, actions metier en pied. Le
-    // tri des cartes est une famille a choix unique sans compte.
+    // -- Panneau filtres du module composants : listes en
+    // grille comme l'explorateur, compte affiche egal compte
+    // resultant du choix, recherche en tete. Export planche
+    // par la commande Obsidian, pas dans cet ecran.
     renderPanneauFiltres() {
       const filtrees = applyFilters(this.cards, this.filters).length;
+      // Listes deroulantes en grille, comme l'explorateur de
+      // lectures, demande Nicolas 1er janv. 2027 : toutes les
+      // familles visibles dans l'ecran, choix unique par
+      // famille, compte affiche egal compte resultant du choix.
       const familles = [{
         key: "tri",
         label: "Tri",
+        type: "liste",
+        sansVide: true,
         valeurs: TRIS.map((tri) => ({
           valeur: tri.value,
           label: tri.label,
           actif: this.filters.tri === tri.value,
         })),
-        onToggle: (key, valeur) => {
+        onChoix: (key, valeur) => {
           this.filters.tri = valeur;
           this.majPanneauEtListe();
         },
       }];
+      const videLabels = { statut: "Tous", set: "Tous", age: "Tous",
+        chantier: "Tous", questions: "Toutes", obligatoire: "Toutes",
+        persistant: "Toutes", departement: "Tous" };
       for (const famille of FAMILLES_FILTRES) {
-        const comptes = filterOptionCounts(this.cards, this.filters,
-          famille.key);
         familles.push({
           key: famille.key,
           label: famille.label,
+          type: "liste",
+          videLabel: videLabels[famille.key] || "Toutes",
           valeurs: filterOptions(this.cards, famille.key).map((valeur) => ({
             valeur,
             label: (famille.labels && famille.labels[valeur]) || valeur,
-            compte: comptes[valeur],
+            compte: applyFilters(this.cards, Object.assign({},
+              this.filters, { [famille.key]: [valeur] })).length,
             actif: (this.filters[famille.key] || []).includes(valeur),
           })),
-          onToggle: (key, valeur) => {
-            const tri = this.filters.tri;
-            this.filters = moteurFiltres.toggle(this.filters, key, valeur);
-            this.filters.tri = tri;
+          onChoix: (key, valeur) => {
+            this.filters[key] = valeur === "" ? [] : [valeur];
             this.majPanneauEtListe();
           },
         });
@@ -2061,8 +2144,6 @@ function createPlugin(CoreInput, obsidianInput) {
               this.panneauFiltres = false;
               this.reload(true);
             } },
-          { label: "Planche HTML", icone: "exporter",
-            onClick: () => this.env.intention("exporter", { chemins: this.filteredCards().map((c) => c.path) }) },
         ],
         onFermer: () => {
           this.panneauFiltres = false;
@@ -2660,6 +2741,18 @@ function createPlugin(CoreInput, obsidianInput) {
       if (b.statut !== undefined) copie.statut = b.statut;
       if (b.age !== undefined) copie.age = b.age;
       if (b.deblocage !== undefined) copie.deblocage = b.deblocage;
+      if (Object.keys(b).some((k) => k.indexOf("requis.") === 0) ||
+          b.age_requis !== undefined) {
+        const requis = {};
+        for (const chantier of CHANTIERS) {
+          if (b["requis." + chantier] !== undefined) {
+            requis[chantier] = b["requis." + chantier];
+          }
+        }
+        copie.deblocage = composerDeblocage(card,
+          Object.assign({}, requisChantiers(card), requis),
+          b.age_requis !== undefined ? b.age_requis : ageRequis(card));
+      }
       nombre("points_action");
       nombre("cout");
       nombre("ovales");
@@ -2671,9 +2764,12 @@ function createPlugin(CoreInput, obsidianInput) {
         const valeur = asArray(b.tag).map(asText).filter(Boolean);
         copie.tag = valeur.length === 1 ? valeur[0] : valeur;
       }
-      for (const field of ["persistant", "obligatoire", "badge_creux",
+      for (const field of ["persistant", "obligatoire",
           "deblocage_dans_boite"]) {
         if (b[field] !== undefined) copie[field] = Boolean(b[field]);
+      }
+      if (b.obligatoire !== undefined) {
+        copie.badge_creux = Boolean(b.obligatoire);
       }
       if (b.projet_chemin !== undefined) {
         copie.projet_chemin = String(b.projet_chemin).split(",")
@@ -3078,8 +3174,9 @@ function createPlugin(CoreInput, obsidianInput) {
       return input;
     }
 
-    champZone(field, valeur, rows) {
-      const input = h("textarea", "cm-textarea");
+    champZone(field, valeur, rows, classe) {
+      const input = h("textarea",
+        "cm-textarea" + (classe ? " " + classe : ""));
       const brouillon = this.brouillon[field];
       input.value = brouillon !== undefined ? brouillon : valeur || "";
       input.rows = rows || 4;
@@ -3161,6 +3258,69 @@ function createPlugin(CoreInput, obsidianInput) {
       return row;
     }
 
+    // Conception chantiers, Nicolas 1er janv. 2027 : un bouton
+    // par chantier, champ requis facultatif a cote. Bouton =
+    // chantier d'execution, requis rempli = niveau dans la
+    // boite de la face, vide = aucun niveau. Projet : le
+    // niveau requis reste une donnee, jamais dans sa boite,
+    // face projet sans deblocage comme l'oracle.
+    champChantiers(card) {
+      const courant = this.brouillon.choix_chantier !== undefined
+        ? asArray(this.brouillon.choix_chantier).map(asText)
+        : asArray(card.choix_chantier).map(asText);
+      this.brouillon.choix_chantier = courant;
+      const requis = requisChantiers(card);
+      const wrap = h("div", "cm-chantiers");
+      for (const chantier of CHANTIERS) {
+        const rangee = h("div", "cm-chantier-rangee");
+        const actif = courant.includes(chantier);
+        const bouton = h("button",
+          "cm-chantier-bouton" + (actif ? " cm-chantier-actif" : ""));
+        bouton.type = "button";
+        bouton.dataset.chantier = chantier;
+        bouton.setAttribute("aria-pressed", actif ? "true" : "false");
+        const pastille = h("span", "cm-chantier-pastille");
+        pastille.style.background =
+          (typeof Core !== "undefined" && Core.CHANTIER_COLORS &&
+            Core.CHANTIER_COLORS[chantier]) || "";
+        bouton.appendChild(pastille);
+        bouton.appendChild(h("span", "cm-chantier-nom", chantier));
+        bouton.addEventListener("click", () => {
+          const liste = asArray(this.brouillon.choix_chantier)
+            .map(asText);
+          const index = liste.indexOf(chantier);
+          if (index === -1) liste.push(chantier);
+          else liste.splice(index, 1);
+          liste.sort((a, b) =>
+            CHANTIERS.indexOf(a) - CHANTIERS.indexOf(b));
+          this.brouillon.choix_chantier = liste;
+          this.capturerBrouillon();
+          this.render();
+        });
+        rangee.appendChild(bouton);
+        const champ = h("input", "cm-input cm-chantier-requis");
+        champ.type = "number";
+        champ.inputMode = "numeric";
+        champ.min = "0";
+        champ.placeholder = "requis";
+        champ.dataset.field = "requis." + chantier;
+        champ.setAttribute("aria-label", chantier + " requis");
+        const brouillonRequis = this.brouillon["requis." + chantier];
+        champ.value = brouillonRequis !== undefined ? brouillonRequis
+          : requis[chantier] === undefined ? "" : String(requis[chantier]);
+        if (brouillonRequis === undefined) {
+          this.brouillon["requis." + chantier] = champ.value;
+        }
+        champ.addEventListener("input", () => {
+          this.brouillon["requis." + chantier] = champ.value;
+          this.majBrouillonFiche();
+        });
+        rangee.appendChild(champ);
+        wrap.appendChild(rangee);
+      }
+      return wrap;
+    }
+
     renderForm(card) {
       const form = h("form", "cm-form");
       form.addEventListener("submit", (event) => event.preventDefault());
@@ -3172,21 +3332,25 @@ function createPlugin(CoreInput, obsidianInput) {
       form.appendChild(this.fieldRow("Âge",
         this.champChips("age", ["1", "2", "3", "4"],
           card.age === "" || card.age == null ? "" : String(card.age), false)));
-      form.appendChild(this.fieldRow("Déblocage",
-        this.champTexte("deblocage", card.deblocage)));
+      if (this.brouillon.age_requis === undefined) {
+        const actuel = ageRequis(card);
+        this.brouillon.age_requis = actuel === null ? "" : String(actuel);
+      }
+      form.appendChild(this.fieldRow("Âge requis",
+        this.champTexte("age_requis", this.brouillon.age_requis,
+          "number")));
 
       if (compagnie) {
         form.appendChild(this.fieldRow("Points d'action",
           this.champTexte("points_action", card.points_action, "number")));
         if (card.forme !== "departement") {
-          form.appendChild(this.fieldRow("Chantier",
-            this.champChips("choix_chantier", CHANTIERS, card.choix_chantier, true)));
+          form.appendChild(this.fieldRow("Chantiers",
+            this.champChantiers(card)));
         }
         form.appendChild(this.fieldRow("Caractéristique",
           this.champChips("tag", CARACTERISTIQUES, caracteristiques(card), true)));
         form.appendChild(this.champBascule("persistant", "Persistant", card.persistant));
         form.appendChild(this.champBascule("obligatoire", "Obligatoire", card.obligatoire));
-        form.appendChild(this.champBascule("badge_creux", "Badge creux", card.badge_creux));
       }
       if (card.forme === "projet") {
         form.appendChild(this.fieldRow("Chemin de projet",
@@ -3238,7 +3402,8 @@ function createPlugin(CoreInput, obsidianInput) {
       }
 
       form.appendChild(this.fieldRow("Texte", this.champZone("texte", card.texte, 6)));
-      form.appendChild(this.fieldRow("Saveur", this.champZone("saveur", card.saveur, 3)));
+      form.appendChild(this.fieldRow("Saveur",
+        this.champZone("saveur", card.saveur, 7, "cm-textarea-saveur")));
 
       return form;
     }
@@ -3283,7 +3448,20 @@ function createPlugin(CoreInput, obsidianInput) {
         const actuel = card.age === "" || card.age == null ? "" : String(card.age);
         if (b.age !== actuel) edits.age = b.age;
       }
-      texte("deblocage", card.deblocage);
+      if (Object.keys(b).some((k) => k.indexOf("requis.") === 0) ||
+          b.age_requis !== undefined) {
+        const requis = {};
+        for (const chantier of CHANTIERS) {
+          requis[chantier] = b["requis." + chantier] !== undefined
+            ? b["requis." + chantier]
+            : requisChantiers(card)[chantier];
+        }
+        const compose = composerDeblocage(card, requis,
+          b.age_requis !== undefined ? b.age_requis : ageRequis(card));
+        if (compose !== String(card.deblocage || "").trim()) {
+          edits.deblocage = compose;
+        }
+      }
       nombre("points_action", card.points_action);
       liste("choix_chantier", card.choix_chantier);
       if (b.tag !== undefined) {
@@ -3294,7 +3472,9 @@ function createPlugin(CoreInput, obsidianInput) {
       }
       bascule("persistant", card.persistant);
       bascule("obligatoire", card.obligatoire);
-      bascule("badge_creux", card.badge_creux);
+      if (edits.obligatoire !== undefined) {
+        edits.badge_creux = edits.obligatoire;
+      }
       if (b.projet_chemin !== undefined) {
         const valeur = String(b.projet_chemin).split(",")
           .map((part) => part.trim()).filter(Boolean);
@@ -4440,6 +4620,7 @@ module.exports = {
   sha256Hex,
   buildSheetHtml,
   chantiersDerives,
+  requisChantiers, ageRequis, composerDeblocage,
   fileRevision,
   fileEnCours,
   coutCarte,

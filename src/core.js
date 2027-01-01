@@ -348,8 +348,8 @@ function buildManifest(card) {
     ovales: card.ovales == null ? null : card.ovales,
     tag: card.tag == null ? null : card.tag,
     persistant: !!card.persistant,
-    obligatoire: !!card.obligatoire,
-    badge_creux: !!card.badge_creux,
+    obligatoire: !!(card.obligatoire || card.badge_creux),
+    badge_creux: !!(card.obligatoire || card.badge_creux),
     deblocage: String(card.deblocage == null ? "" : card.deblocage),
     branches_deblocage: branches.map(function (b) { return [b[0], b[1]]; }),
     deblocage_dans_boite: !!card.deblocage_dans_boite,
@@ -788,7 +788,9 @@ function buildEvent(card) {
       if (!(item[0] in tabNum)) tabNum[item[0]] = item[1];
     }
   });
-  var badgeCreux = !!card.badge_creux;
+  // Badge creux = marque des obligatoires, regles 22 nov.
+  // 2026, fusion Nicolas 1er janv. 2027, lecture OU.
+  var badgeCreux = !!(card.badge_creux || card.obligatoire);
   var tabY = mm(14);
   CHANTIERS.forEach(function (chant) {
     var y = tabY;
@@ -824,8 +826,26 @@ function buildEvent(card) {
     if (age === null && b[0].toLowerCase().indexOf("âge") === 0) age = b[1];
   });
   if (age !== null) {
-    var twAge = textWidth(age, "b", 28);
-    t.text(mm(19) - twAge, mm(81), age, 28, "age", "b", INK);
+    // Oracle Pillow : « Âge N » centre bas de bande, mm 81,
+    // remonte dans la rangee vide la plus basse si Finances
+    // est occupee, sinon coupe par l'onglet.
+    var occupees = {};
+    CHANTIERS.forEach(function (chant, i) {
+      if (present[chant] || tabNum[chant] != null) occupees[i] = true;
+    });
+    var derniere = CHANTIERS.length - 1;
+    var yAge = mm(81);
+    if (occupees[derniere]) {
+      var vides = CHANTIERS.map(function (c, i) { return i; })
+        .filter(function (i) { return !occupees[i]; });
+      if (vides.length) {
+        yAge = mm(14) + Math.max.apply(null, vides) * mm(12) +
+          (mm(10) - 28) / 2 - 2;
+      }
+    }
+    var txtAge = "Âge " + age;
+    var twAge = textWidth(txtAge, "b", 28);
+    t.text(mm(13.5) - twAge / 2, yAge, txtAge, 28, "age", "b", INK);
   }
   if (card.tag) {
     t.text(mm(6.5), mm(3), card.points_action, 56, "valeur", "db", RED);
@@ -1631,7 +1651,8 @@ function validateManifest(card, man, tree) {
       }
     });
   }
-  if (card.badge_creux && man && man.face && !man.face.badge_creux) {
+  if ((card.badge_creux || card.obligatoire) && man && man.face &&
+      !man.face.badge_creux) {
     errors.push("badge creux transformé en carré plein");
   }
   if (!expected.face.maturation) {

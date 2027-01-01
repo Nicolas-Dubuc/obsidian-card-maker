@@ -133,6 +133,7 @@ def construire():
         "  emptyFilters,\n"
         "  buildUpdatedContent,\n"
         "  chantiersDerives,\n"
+        "  requisChantiers, ageRequis, composerDeblocage,\n"
         "  fileRevision,\n"
         "  fileEnCours,\n"
         "  coutCarte,\n"

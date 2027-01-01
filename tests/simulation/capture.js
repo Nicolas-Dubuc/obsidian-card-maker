@@ -99,6 +99,9 @@ async function main() {
     ["fiche-enregistrer", "?vue=fiche-enregistrer"],
     ["fiche-chat-clavier", "?vue=fiche-chat-clavier"],
     ["fiche-apres-fleche", "?vue=fiche-apres-fleche"],
+    ["fiche-chantiers", "?vue=fiche-chantiers"],
+    ["face-age-requis", "?vue=face-age-requis"],
+    ["face-projet", "?vue=face-projet"],
   ];
   const chrome = findChrome();
   const port = 9400 + Math.floor(Math.random() * 400);

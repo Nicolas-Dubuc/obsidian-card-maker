@@ -266,6 +266,28 @@
       cliquerTexte(".cm-btn-enregistrer", "Enregistrer");
     }
   }
+  if (["fiche-chantiers", "face-age-requis", "face-projet"]
+      .includes(scenario)) {
+    const cible = scenario === "fiche-chantiers" ? "SYN-E03"
+      : scenario === "face-age-requis" ? "SYN-E01" : "SYN-P01";
+    cliquerTexte(".omc-onglet", "Cartes");
+    await attendre(60);
+    const rangeeCible = Array.from(doc.querySelectorAll(".omc-rangee"))
+      .find((r) => r.textContent.includes(cible));
+    if (rangeeCible) rangeeCible.click();
+    await attendre(60);
+    if (scenario === "fiche-chantiers") {
+      const scrollFiche = doc.querySelector(".omc-fiche-scroll");
+      const chantiers = doc.querySelector(".cm-chantiers");
+      if (scrollFiche && chantiers) {
+        scrollFiche.scrollTop = Math.max(0, chantiers.offsetTop - 160);
+      }
+    } else {
+      const faceHero = doc.querySelector(".cm-hero-face");
+      if (faceHero) faceHero.click();
+      await attendre(60);
+    }
+  }
   await attendre(120);
 
   if (params.get("test") === "1") {
@@ -776,22 +798,56 @@
       "grille aucun contenu clippe");
     ok(qa(".cm-face-slot svg").length > 0, "faces rendues paresseusement");
 
-    // Panneau filtres : chips centrees, compte resultant, zero grise.
+    // Panneau filtres en listes, comme l'explorateur :
+    // grille deux colonnes, toutes les familles visibles,
+    // compte affiche egal compte resultant, HTML absent.
     q(".omc-btn-curseurs").click();
     await attendre(30);
     ok(Boolean(q(".omc-panneau-filtres")), "panneau filtres ouvert");
     const panneau = q(".omc-panneau-filtres").getBoundingClientRect();
     ok(panneau.width <= 374 && panneau.left === 14, "panneau largeur et gauche");
-    const chipStatut = qa(".omc-chip").find((c) => c.textContent.startsWith("À réviser"));
-    ok(chipStatut && chipStatut.textContent.includes("6"), "chip compte resultant 6");
-    ok(doc.defaultView.getComputedStyle(chipStatut).justifyContent === "center" &&
-      doc.defaultView.getComputedStyle(chipStatut).textAlign === "center",
-      "chip centree calculee");
-    chipStatut.click();
+    ok(Boolean(q(".omc-filtres-grille")), "filtres grille listes");
+    const selectsFiltres = qa(".omc-filtre-select");
+    ok(selectsFiltres.length === 14,
+      "toutes familles visibles en listes, vu " + selectsFiltres.length);
+    ok(qa(".omc-panneau-filtres .omc-chip").length === 0,
+      "aucun chip dans le panneau listes");
+    ok(!q(".omc-panneau-filtres").textContent.includes("HTML"),
+      "HTML absent de l ecran filtre");
+    const selectStatut = q('.omc-panneau-filtres [data-famille="statut"]');
+    const optionReviser = Array.from(selectStatut.options)
+      .find((o) => o.value === "a_reviser");
+    ok(optionReviser && optionReviser.textContent === "À réviser · 6",
+      "option compte resultant 6, vu " +
+      (optionReviser && optionReviser.textContent));
+    ok(!Array.from(selectStatut.options)
+      .some((o) => o.value === "confirmee"),
+      "aucune option confirmee");
+    // Chaque famille, chaque option : compte affiche egal
+    // compte resultant du choix, autres filtres inchanges.
+    let comptesExacts = true;
+    for (const select of selectsFiltres) {
+      const famille = select.dataset.famille;
+      if (famille === "tri") continue;
+      for (const option of Array.from(select.options)) {
+        if (option.value === "") continue;
+        const affiche = Number(option.textContent.split("·").pop());
+        const filtresEssai = Object.assign({}, view.filters,
+          { [famille]: [option.value] });
+        const resultant = exp.internals.applyFilters(
+          view.cards, filtresEssai).length;
+        if (affiche !== resultant) comptesExacts = false;
+      }
+    }
+    ok(comptesExacts, "comptes options egaux resultants, toutes familles");
+    selectStatut.value = "a_reviser";
+    selectStatut.dispatchEvent(new doc.defaultView.Event("change",
+      { bubbles: true }));
     await attendre(30);
     ok(qa(".cm-grid-item").length === 6, "filtre statut applique");
     ok(q(".omc-panneau-compte").textContent.startsWith("6/14"), "compte panneau");
-    ok(qa(".omc-chip-zero").length > 0, "chips zero grisees visibles");
+    ok(q('.omc-panneau-filtres [data-famille="statut"]').value === "a_reviser",
+      "liste garde la valeur choisie");
     const recherche = q(".omc-recherche-input");
     recherche.value = "reunion parapluies";
     recherche.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
@@ -859,7 +915,7 @@
         t.querySelector(".cm-apercu-tuile-label").textContent)
         .trim().replace(/\s+/g, " "));
     ok(tuilesTexte.join(" / ") ===
-      "14 / 6 à réviser / 7 approuvées / 6 questions · 5",
+      "14 / 6 à réviser / 8 approuvées / 6 questions · 5",
       "apercu tuiles compressees, vu " + tuilesTexte.join(" / "));
     const texteApercu = q(".omc-entete").textContent +
       q(".omc-liste").textContent + q(".omc-utilitaire").textContent;
@@ -911,13 +967,13 @@
       "tri reinit masquee sans critere");
     triBtn("compte").click();
     await attendre(20);
-    ok(ordreStatut() === "Approuvée,À réviser,Confirmée" &&
+    ok(ordreStatut() === "Approuvée,À réviser" &&
       triBtn("compte").querySelector(".omc-tri-priorite")
       .textContent === "1",
       "tri compte decroissant priorite 1, vu " + ordreStatut());
     triBtn("alpha").click();
     await attendre(20);
-    ok(ordreStatut() === "Approuvée,À réviser,Confirmée" &&
+    ok(ordreStatut() === "Approuvée,À réviser" &&
       triBtn("compte").querySelector(".omc-tri-priorite")
       .textContent === "1" &&
       triBtn("alpha").querySelector(".omc-tri-priorite")
@@ -925,7 +981,7 @@
       "tri combinable alpha priorite 2");
     triBtn("compte").click();
     await attendre(20);
-    ok(ordreStatut() === "À réviser,Approuvée,Confirmée" &&
+    ok(ordreStatut() === "À réviser,Approuvée" &&
       triBtn("alpha").querySelector(".omc-tri-priorite")
       .textContent === "1",
       "tri retrait compte, alpha priorite 1 croissant");
@@ -938,7 +994,7 @@
     sectionStatut().querySelector(".omc-tri-reinit").click();
     await attendre(20);
     ok(!sectionStatut().querySelector(".omc-tri-priorite") &&
-      ordreStatut() === "À réviser,Approuvée,Confirmée",
+      ordreStatut() === "À réviser,Approuvée",
       "tri reinit conditionnelle, ordre origine");
     ok(doc.documentElement.scrollWidth <= 402,
       "apercu aucun debordement horizontal");
@@ -971,10 +1027,15 @@
       "apercu filtre forme applique, combo compte 3");
     q(".omc-btn-curseurs").click();
     await attendre(30);
-    const chipEmploye = qa(".omc-chip")
-      .find((c) => c.textContent.startsWith("Employé"));
-    ok(chipEmploye && chipEmploye.getAttribute("aria-pressed") === "true",
-      "panneau coherent avec le clic apercu");
+    ok(q('.omc-panneau-filtres [data-famille="forme"]') &&
+      q('.omc-panneau-filtres [data-famille="forme"]').value === "employe",
+      "panneau listes coherent avec le clic apercu, vu " +
+      (q('.omc-panneau-filtres [data-famille="forme"]') &&
+        q('.omc-panneau-filtres [data-famille="forme"]').value) + " filtres " +
+      JSON.stringify(view.filters.forme) + " options " +
+      (q('.omc-panneau-filtres [data-famille="forme"]') ? Array.from(
+        q('.omc-panneau-filtres [data-famille="forme"]').options)
+        .map((o) => o.value + (o.selected ? "*" : "")).join(",") : ""));
     cliquerTexte(".omc-panneau-pied .omc-btn", "Réinitialiser");
     await attendre(30);
     ok(q(".omc-entete-sous").textContent === "14/14",
@@ -1002,8 +1063,8 @@
     ok(!q('[data-field="titre"]'), "aucun champ titre");
     const chipsStatut = qa('[data-field="statut"] .omc-chip')
       .map((c) => c.dataset.valeur);
-    ok(chipsStatut.join(",") === "a_reviser,approuvee,confirmee",
-      "statut trois valeurs reelles");
+    ok(chipsStatut.join(",") === "a_reviser,approuvee",
+      "statut deux valeurs, juste approuvee");
     ok(!q('[data-field="reponse_question"]') &&
       !q('[data-field="reponse_attribution"]'),
       "ancien formulaire de reponse retire");
@@ -1071,6 +1132,51 @@
       !q(".omc-barre-actions .omc-btn-action"),
       "chip revenu a l'origine, barre compacte");
     q(".omc-fiche-scroll").scrollTop = 0;
+
+    // Conception 0.6.5 : bouton par chantier, requis a cote,
+    // age requis, obligatoire fusionne, saveur grossie.
+    ok(qa(".cm-chantier-bouton").length === 6 &&
+      qa(".cm-chantier-requis").length === 6,
+      "bouton et requis par chantier");
+    ok(q('[data-chantier="Projets"]').getAttribute("aria-pressed") ===
+      "true", "chantier execution actif");
+    ok(q('[data-field="requis.Projets"]').value === "3",
+      "requis Projets lu du deblocage");
+    ok(Boolean(q('[data-field="age_requis"]')) &&
+      !q('[data-field="deblocage"]'),
+      "age requis champ, deblocage texte retire");
+    ok(!q(".cm-form").textContent.includes("Badge creux") &&
+      Boolean(q('[data-field="obligatoire"]')),
+      "obligatoire seul controle, badge creux absent");
+    const saveurRect = q('[data-field="saveur"]')
+      .getBoundingClientRect();
+    ok(saveurRect.height >= 150,
+      "saveur grossie mesuree, vu " + Math.round(saveurRect.height));
+    const champAgeRequis = q('[data-field="age_requis"]');
+    champAgeRequis.value = "2";
+    champAgeRequis.dispatchEvent(new doc.defaultView.Event("input",
+      { bubbles: true }));
+    await attendre(30);
+    ok(q(".cm-hero-face").textContent.includes("Âge 2"),
+      "age requis visible sur la face en direct");
+    ok(Boolean(q(".cm-btn-enregistrer")),
+      "age requis different donne Enregistrer");
+    champAgeRequis.value = "";
+    champAgeRequis.dispatchEvent(new doc.defaultView.Event("input",
+      { bubbles: true }));
+    const champRequisDemande = q('[data-field="requis.Demande"]');
+    champRequisDemande.value = "2";
+    champRequisDemande.dispatchEvent(new doc.defaultView.Event("input",
+      { bubbles: true }));
+    await attendre(30);
+    ok(Boolean(q(".cm-btn-enregistrer")),
+      "requis rempli donne Enregistrer, niveau en boite");
+    champRequisDemande.value = "";
+    champRequisDemande.dispatchEvent(new doc.defaultView.Event("input",
+      { bubbles: true }));
+    await attendre(30);
+    ok(!q(".cm-btn-enregistrer"),
+      "requis vide revenu a l origine, barre compacte");
 
     // Chat : envoi desactive ecriture off, raison ecrite,
     // brouillon garde, autocomplete sans vol de focus.

@@ -23,10 +23,14 @@ ok(files.length >= 12, "at least twelve synthetic fixtures");
 const cards = files.map((f) =>
   internals.parseCardContent("Cartes/" + f, fs.readFileSync(path.join(dir, f), "utf8")));
 
-// Couverture des fixtures : 5 formes, 3 statuts, 2 sets, ages 1 a
+// Couverture des fixtures : 5 formes, 2 statuts lus, 2 sets, ages 1 a
 // 4 et absent, questions avec et sans.
 ok(new Set(cards.map((c) => c.forme)).size === 5, "five formes");
-ok(new Set(cards.map((c) => c.statut)).size === 3, "three statuts");
+ok(new Set(cards.map((c) => c.statut)).size === 2, "deux statuts lus");
+ok(cards.every((c) => c.statut !== "confirmee"), "aucun statut confirmee lu");
+const confirmeeFixture = cards.find((c) => c.statutBrut === "confirmee");
+ok(confirmeeFixture && confirmeeFixture.statut === "approuvee",
+  "confirmee lue approuvee, note intacte");
 ok(new Set(cards.map((c) => c.set)).size === 2, "two sets");
 for (const age of ["1", "2", "3", "4"]) {
   ok(cards.some((c) => String(c.age) === age), "age " + age + " present");
@@ -292,8 +296,8 @@ for (const key of familles) {
 }
 // OU dans la famille, ET entre familles.
 const ou = internals.applyFilters(cards,
-  Object.assign(internals.emptyFilters(), { statut: ["approuvee", "confirmee"] }));
-ok(ou.length === cards.filter((c) => c.statut !== "a_reviser").length, "OR inside family");
+  Object.assign(internals.emptyFilters(), { statut: ["approuvee", "a_reviser"] }));
+ok(ou.length === cards.length, "OR inside family");
 const et = internals.applyFilters(cards,
   Object.assign(internals.emptyFilters(), { statut: ["a_reviser"], forme: ["type"] }));
 ok(et.length === 1 && et[0].id === "SYN-T02", "AND between families");
@@ -448,7 +452,7 @@ try {
   internals.buildUpdatedContent(parsed, { statut: "à réviser" });
 } catch (e) { statutRejete = true; }
 ok(statutRejete, "accented statut rejected");
-for (const statut of ["approuvee", "a_reviser", "confirmee"]) {
+for (const statut of ["approuvee", "a_reviser"]) {
   const contenu = internals.buildUpdatedContent(parsed, { statut });
   ok(new RegExp("^statut: " + statut + "$", "m").test(contenu), "statut " + statut);
 }
@@ -674,5 +678,79 @@ ok(mainSource.includes("assetsFolder") &&
     })[path] || null, "Dossier");
     ok(bundleLicences.licenses.length === 1, "licences lues, chemin refuse ignore");
   }
+  // 0.6.5, retours Nicolas 1er janv. 2027.
+  ok(internals.STATUTS.length === 2 &&
+    !internals.STATUTS.some((s) => s.value === "confirmee"),
+    "statuts sans confirmee");
+  let confirmeeRejetee = false;
+  try {
+    internals.buildUpdatedContent(parsed, { statut: "confirmee" });
+  } catch (e) { confirmeeRejetee = true; }
+  ok(confirmeeRejetee, "ecriture confirmee rejetee");
+  ok(internals.counters(cards).approuvees ===
+    cards.filter((c) => c.statut === "approuvee").length &&
+    !("confirmees" in internals.counters(cards)),
+    "compteurs sans confirmees");
+  // Obligatoire fusionne badge creux, lecture OU des deux sens.
+  const e03 = cards.find((c) => c.id === "SYN-E03");
+  ok(e03.obligatoire === true && e03.badge_creux === true,
+    "obligatoire seul lu badge creux");
+  const e01 = cards.find((c) => c.id === "SYN-E01");
+  ok(e01.obligatoire === true && e01.badge_creux === true,
+    "obligatoire et badge ensemble");
+  const arbreE03 = Core.buildTree(Core.parseNote(
+    fs.readFileSync(path.join(dir, "evenement-questions-synthetique.md"),
+      "utf8")));
+  ok(arbreE03.nodes.some((n) => n.role === "onglet_Projets" &&
+    n.fill !== undefined), "face obligatoire onglet present");
+  // Age requis evenement, texte Age N oracle, remonte si
+  // Finances occupee.
+  const ageNode = arbreE03.nodes.find((n) => n.role === "age");
+  ok(!ageNode || ageNode.text.startsWith("Âge "),
+    "age requis texte complet si present");
+  const arbreE01 = Core.buildTree(Core.parseNote(
+    fs.readFileSync(path.join(dir, "evenement-synthetique.md"), "utf8")));
+  const ageE01 = arbreE01.nodes.find((n) => n.role === "age");
+  ok(ageE01 && ageE01.text === "Âge 2", "age requis visible face");
+  const carteFinances = Object.assign({}, Core.parseNote(
+    fs.readFileSync(path.join(dir, "evenement-synthetique.md"), "utf8")),
+    { choix_chantier: ["Finances"], deblocage: "âge 2" });
+  const ageRemonte = Core.buildTree(carteFinances).nodes
+    .find((n) => n.role === "age");
+  ok(ageRemonte && ageRemonte.box_mm[1] < 81,
+    "age requis remonte si Finances occupee");
+  // Projet : aucun niveau requis dans la boite, face sans
+  // deblocage meme avec requis chantier et age.
+  const projetRequis = Object.assign({}, Core.parseNote(
+    fs.readFileSync(path.join(dir, "projet-synthetique.md"), "utf8")),
+    { deblocage: "Demande 3 ou âge 2" });
+  const arbreProjet = Core.buildTree(projetRequis);
+  ok(!arbreProjet.nodes.some((n) => n.role === "age" ||
+    /_numero$/.test(n.role)), "projet sans niveau dans boite");
+  // Composition deblocage, round trip et editions.
+  for (const carte of cards) {
+    ok(internals.composerDeblocage(carte,
+      internals.requisChantiers(carte), internals.ageRequis(carte)) ===
+      String(carte.deblocage || "").trim(),
+      "deblocage round trip " + carte.id);
+  }
+  ok(internals.composerDeblocage(e01, { RH: "3" }, "2") ===
+    "âge 2 ou RH 3", "requis modifie ordre preserve");
+  ok(internals.composerDeblocage(e01, { RH: "" }, "") === "",
+    "requis et age vides, aucun deblocage");
+  ok(internals.composerDeblocage(e01, { RH: "2", Offre: "1" }, "2") ===
+    "âge 2 ou RH 2 ou Offre 1", "requis ajoute en fin");
+  // Panneau listes et HTML absent, source livree.
+  ok(mainSource.includes("omc-filtres-grille") &&
+    mainSource.includes("cm-chantier-requis"),
+    "listes filtres et requis livres");
+  ok(!mainSource.includes('label: "Planche HTML"'),
+    "planche HTML absente du panneau filtre");
+  ok(mainSource.includes('setTitle("Exporter la planche HTML")'),
+    "export planche par commande conserve");
+  ok(!mainSource.includes('"Badge creux"'),
+    "badge creux absent de l interface");
+  ok(stylesSource.includes(".cm-textarea-saveur") &&
+    stylesSource.includes("min-height: 152px"), "saveur grossie");
   console.log("OK", checks, "checks");
 })().catch((error) => { console.error(error); process.exit(1); });

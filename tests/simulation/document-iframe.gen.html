@@ -482,6 +482,31 @@ button.omc-combo-cellule:active {
 }
 .omc-chip-actif .omc-chip-compte { color: var(--omc-accent-pale); }
 .omc-chip-zero { opacity: 0.42; }
+/* Filtres en listes deroulantes, grille deux colonnes du
+   gabarit explorateur de lectures : toutes les familles
+   visibles dans le panneau, label au-dessus du select. */
+.omc-filtres-grille {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+}
+.omc-filtre-liste {
+  display: flex; flex-direction: column; gap: 5px; min-width: 0;
+}
+.omc-filtre-liste-label {
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em;
+  text-transform: uppercase; color: var(--omc-doux);
+}
+.omc-filtre-select {
+  width: 100%; min-width: 0; min-height: 45px;
+  padding: 10px 30px 10px 11px;
+  border: 1px solid var(--omc-bord); border-radius: 12px;
+  background-color: rgba(29, 32, 35, 0.92);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23aeb8c0' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-position: calc(100% - 15px) 55%;
+  background-size: 10px 6px; background-repeat: no-repeat;
+  color: var(--omc-texte); font: inherit; font-size: 15px;
+  appearance: none; -webkit-appearance: none;
+  text-align: left; justify-content: normal;
+}
 .omc-panneau-pied {
   display: flex; gap: 8px; padding: 10px 12px 12px;
   border-top: 1px solid var(--omc-bord);
@@ -1133,10 +1158,6 @@ html, body {
   color: var(--cm-orange-pale);
   border-color: var(--cm-orange-vif);
 }
-.omc-pastille-statut-confirmee {
-  background: var(--cm-surface-2);
-  color: var(--cm-texte-doux);
-}
 
 /* Bascule grille et liste : cellule extra du combo commun,
    aucun style local. */
@@ -1364,7 +1385,6 @@ html, body {
   color: var(--cm-orange-pale);
 }
 .cm-fiche-statut-approuvee { color: var(--cm-vert-pale); }
-.cm-fiche-statut-confirmee { color: var(--cm-texte-doux); }
 .omc-fiche-scroll {
   padding-bottom: calc(var(--cm-hauteur-bas, 96px) + 42px);
 }
@@ -1639,6 +1659,32 @@ html, body {
 }
 .cm-textarea { resize: vertical; }
 .cm-chips-formulaire .omc-chip { min-height: 42px; }
+/* Conception chantiers : bouton par chantier, requis a cote. */
+.cm-chantiers { display: flex; flex-direction: column; gap: 7px; }
+.cm-chantier-rangee { display: flex; gap: 8px; align-items: stretch; }
+.cm-chantier-bouton {
+  flex: 1 1 auto; min-width: 0; min-height: 46px;
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 13px; border: 1px solid var(--cm-bord);
+  border-radius: 13px; background: var(--cm-surface);
+  color: var(--cm-texte); font-size: 15px; font-weight: 650;
+  text-align: left; justify-content: flex-start;
+}
+.cm-chantier-actif {
+  border-color: var(--cm-orange);
+  background: var(--cm-orange-doux, var(--cm-surface));
+}
+.cm-chantier-pastille {
+  flex: 0 0 auto; width: 18px; height: 18px; border-radius: 5px;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+}
+.cm-chantier-nom { min-width: 0; }
+.cm-chantier-requis {
+  flex: 0 0 92px; width: 92px; text-align: center;
+}
+/* Saveur grossie, Nicolas 1er janv. 2027. */
+.cm-textarea-saveur { min-height: 152px; }
+
 .cm-chip-statut-approuvee.omc-chip-actif {
   background: var(--cm-vert-profond);
   border-color: var(--cm-vert);
@@ -1648,11 +1694,6 @@ html, body {
   background: var(--cm-orange);
   border-color: var(--cm-orange-vif);
   color: #fff;
-}
-.cm-chip-statut-confirmee.omc-chip-actif {
-  background: var(--cm-surface-2);
-  border-color: var(--cm-texte-doux);
-  color: var(--cm-texte);
 }
 .cm-bascule {
   display: flex;
@@ -3691,7 +3732,10 @@ const ComposantsPartages = (() => {
    * resultant, familles de chips, pied d'actions du plugin.
    * options : recherche {valeur, placeholder, onInput},
    * compte (texte deja compose par le plugin), familles
-   * [{key, label, valeurs, onToggle}], actions [{label, icone,
+   * [{key, label, valeurs, onToggle}] en chips, ou type liste
+   * [{key, label, valeurs, videLabel, onChoix}] en grille de
+   * listes deroulantes deux colonnes comme l'explorateur,
+   * actions [{label, icone,
    * onClick}], onFermer, labels.
    * Le panneau reste ouvert pendant les bascules : c'est le
    * plugin qui re-rend le corps en gardant scroll et focus,
@@ -3733,7 +3777,50 @@ const ComposantsPartages = (() => {
     if (options.compte) {
       corps.appendChild(h(doc, "div", "omc-panneau-compte", options.compte));
     }
-    for (const famille of options.familles || []) {
+    const familles = options.familles || [];
+    const listes = familles.filter((f) => f.type === "liste");
+    const grille = listes.length
+      ? h(doc, "div", "omc-filtres-grille") : null;
+    for (const famille of familles) {
+      if (famille.type === "liste") {
+        // Liste deroulante par famille, grille deux colonnes,
+        // patron explorateur de lectures prouve au doigt :
+        // label au-dessus, select pleine largeur de cellule,
+        // option vide Toutes ou Tous, compte resultant dans
+        // le libelle de chaque option quand il est fourni.
+        const label = h(doc, "label", "omc-filtre-liste");
+        label.appendChild(h(doc, "span", "omc-filtre-liste-label",
+          famille.label));
+        const select = h(doc, "select", "omc-filtre-select");
+        select.dataset.famille = famille.key;
+        select.setAttribute("aria-label", famille.label);
+        if (!famille.sansVide) {
+          const vide = h(doc, "option", "",
+            famille.videLabel || "Toutes");
+          vide.value = "";
+          select.appendChild(vide);
+        }
+        let actif = "";
+        for (const entree of famille.valeurs || []) {
+          const option = h(doc, "option", "",
+            entree.label + (entree.compte === undefined ||
+              entree.compte === null ? "" : " · " + entree.compte));
+          option.value = String(entree.valeur);
+          if (entree.actif) actif = String(entree.valeur);
+          select.appendChild(option);
+        }
+        select.value = actif;
+        select.addEventListener("change", () => {
+          if (famille.onChoix) famille.onChoix(famille.key, select.value);
+          else if (famille.onToggle) {
+            famille.onToggle(famille.key, select.value);
+          }
+        });
+        label.appendChild(select);
+        if (!grille.parentNode && !grille.parent) corps.appendChild(grille);
+        grille.appendChild(label);
+        continue;
+      }
       const section = h(doc, "div", "omc-famille");
       section.appendChild(h(doc, "div", "omc-famille-label", famille.label));
       section.appendChild(chips({
@@ -5716,8 +5803,8 @@ function buildManifest(card) {
     ovales: card.ovales == null ? null : card.ovales,
     tag: card.tag == null ? null : card.tag,
     persistant: !!card.persistant,
-    obligatoire: !!card.obligatoire,
-    badge_creux: !!card.badge_creux,
+    obligatoire: !!(card.obligatoire || card.badge_creux),
+    badge_creux: !!(card.obligatoire || card.badge_creux),
     deblocage: String(card.deblocage == null ? "" : card.deblocage),
     branches_deblocage: branches.map(function (b) { return [b[0], b[1]]; }),
     deblocage_dans_boite: !!card.deblocage_dans_boite,
@@ -6156,7 +6243,9 @@ function buildEvent(card) {
       if (!(item[0] in tabNum)) tabNum[item[0]] = item[1];
     }
   });
-  var badgeCreux = !!card.badge_creux;
+  // Badge creux = marque des obligatoires, regles 22 nov.
+  // 2026, fusion Nicolas 1er janv. 2027, lecture OU.
+  var badgeCreux = !!(card.badge_creux || card.obligatoire);
   var tabY = mm(14);
   CHANTIERS.forEach(function (chant) {
     var y = tabY;
@@ -6192,8 +6281,26 @@ function buildEvent(card) {
     if (age === null && b[0].toLowerCase().indexOf("âge") === 0) age = b[1];
   });
   if (age !== null) {
-    var twAge = textWidth(age, "b", 28);
-    t.text(mm(19) - twAge, mm(81), age, 28, "age", "b", INK);
+    // Oracle Pillow : « Âge N » centre bas de bande, mm 81,
+    // remonte dans la rangee vide la plus basse si Finances
+    // est occupee, sinon coupe par l'onglet.
+    var occupees = {};
+    CHANTIERS.forEach(function (chant, i) {
+      if (present[chant] || tabNum[chant] != null) occupees[i] = true;
+    });
+    var derniere = CHANTIERS.length - 1;
+    var yAge = mm(81);
+    if (occupees[derniere]) {
+      var vides = CHANTIERS.map(function (c, i) { return i; })
+        .filter(function (i) { return !occupees[i]; });
+      if (vides.length) {
+        yAge = mm(14) + Math.max.apply(null, vides) * mm(12) +
+          (mm(10) - 28) / 2 - 2;
+      }
+    }
+    var txtAge = "Âge " + age;
+    var twAge = textWidth(txtAge, "b", 28);
+    t.text(mm(13.5) - twAge / 2, yAge, txtAge, 28, "age", "b", INK);
   }
   if (card.tag) {
     t.text(mm(6.5), mm(3), card.points_action, 56, "valeur", "db", RED);
@@ -6999,7 +7106,8 @@ function validateManifest(card, man, tree) {
       }
     });
   }
-  if (card.badge_creux && man && man.face && !man.face.badge_creux) {
+  if ((card.badge_creux || card.obligatoire) && man && man.face &&
+      !man.face.badge_creux) {
     errors.push("badge creux transformé en carré plein");
   }
   if (!expected.face.maturation) {
@@ -7641,6 +7749,19 @@ function parseCardContent(path, content) {
       if (!card.saveur && parsed._saveur) { card.saveur = parsed._saveur; card.flavor = parsed._saveur; }
     } catch (e) { card.coreParseError = String(e && e.message || e); }
   }
+  card.statutBrut = statut;
+  if (card.statut === "confirmee") {
+    card.statut = "approuvee";
+    card.status = "approuvee";
+  }
+  // Obligatoire et badge creux, meme sens prouve : 7 cartes,
+  // toujours les deux ensemble, regles 22 nov. 2026, badge
+  // creux marque des obligatoires. Lecture tolerante OU,
+  // un seul controle, ecriture des deux champs en accord.
+  const obligatoire = Boolean(frontmatter.obligatoire ||
+    frontmatter.badge_creux);
+  card.obligatoire = obligatoire;
+  card.badge_creux = obligatoire;
   return card;
 }
 
@@ -7650,12 +7771,13 @@ function parseCardContent(path, content) {
 // vit dans nom, le chantier se derive de quatre champs.
 // ---------------------------------------------------------------------------
 
+// 1er janv. 2027, Nicolas : juste approuvee existe. Une note
+// confirmee se lit approuvee, jamais reecrite sans feu vert.
 const STATUTS = [
   { value: "a_reviser", label: "À réviser" },
   { value: "approuvee", label: "Approuvée" },
-  { value: "confirmee", label: "Confirmée" },
 ];
-const STATUT_LABELS = { a_reviser: "À réviser", approuvee: "Approuvée", confirmee: "Confirmée" };
+const STATUT_LABELS = { a_reviser: "À réviser", approuvee: "Approuvée" };
 const FORMES_LABELS = {
   evenement: "Événement", projet: "Projet", departement: "Département",
   employe: "Employé", type: "Type",
@@ -7754,6 +7876,68 @@ function coutCarte(card) {
 // Points d'action d'une carte, champ points_action. Zero est
 // une vraie valeur, absent ou illisible vaut null, jamais zero
 // invente.
+// Deblocage compose depuis la conception : bouton par chantier,
+// champ requis facultatif a cote, age requis separe. Ordre des
+// branches d'origine preserve, round trip sans changement
+// identique, branches inconnues conservees telles quelles.
+function branchesDeblocage(card) {
+  if (typeof Core !== "undefined" && Core && Core.parseDeblocage) {
+    return Core.parseDeblocage(card && card.deblocage);
+  }
+  return [];
+}
+function requisChantiers(card) {
+  const requis = {};
+  for (const [nom, niveau] of branchesDeblocage(card)) {
+    if (CHANTIERS.includes(nom)) requis[nom] = niveau;
+  }
+  return requis;
+}
+function ageRequis(card) {
+  for (const [nom, niveau] of branchesDeblocage(card)) {
+    if (nom.toLowerCase().indexOf("âge") === 0) return niveau;
+  }
+  const brut = String((card && card.deblocage) || "").trim();
+  return /^\d+$/.test(brut) ? Number(brut) : null;
+}
+function composerDeblocage(card, requis, ageReq) {
+  const brut = String((card && card.deblocage) || "").trim();
+  if (/^\d+$/.test(brut) && !Object.keys(requis || {}).length) {
+    return ageReq === "" || ageReq === null || ageReq === undefined
+      ? "" : String(ageReq);
+  }
+  const branches = [];
+  const vus = new Set();
+  for (const [nom, niveau] of branchesDeblocage(card)) {
+    if (CHANTIERS.includes(nom)) {
+      vus.add(nom);
+      const valeur = requis ? requis[nom] : niveau;
+      if (valeur !== "" && valeur !== null && valeur !== undefined) {
+        branches.push(nom + " " + valeur);
+      }
+    } else if (nom.toLowerCase().indexOf("âge") === 0) {
+      vus.add("âge");
+      if (ageReq !== "" && ageReq !== null && ageReq !== undefined) {
+        branches.push("âge " + ageReq);
+      }
+    } else {
+      branches.push(nom + " " + niveau);
+    }
+  }
+  for (const chantier of CHANTIERS) {
+    const valeur = requis ? requis[chantier] : undefined;
+    if (!vus.has(chantier) && valeur !== "" && valeur !== null &&
+        valeur !== undefined) {
+      branches.push(chantier + " " + valeur);
+    }
+  }
+  if (!vus.has("âge") && ageReq !== "" && ageReq !== null &&
+      ageReq !== undefined) {
+    branches.push("âge " + ageReq);
+  }
+  return branches.join(" ou ");
+}
+
 function pointsCarte(card) {
   if (!card || card.points_action === undefined ||
       card.points_action === null || card.points_action === "") return null;
@@ -7838,7 +8022,6 @@ function counters(cards) {
     total: cards.length,
     aReviser: cards.filter((card) => card.statut === "a_reviser").length,
     approuvees: cards.filter((card) => card.statut === "approuvee").length,
-    confirmees: cards.filter((card) => card.statut === "confirmee").length,
     questions: cards.reduce((sum, card) => sum + card.questionsOuvertes.length, 0),
     avecQuestions: cards.filter((card) => card.questionsOuvertes.length > 0).length,
   };
@@ -8391,7 +8574,7 @@ function setFrontmatterPiste(content, piste) {
  *           texte, saveur }
  * Seules les cles presentes dans edits sont touchees. Aucun champ
  * titre n'est jamais ecrit : un edit titre est redirige vers nom.
- * Le statut doit etre une des trois valeurs reelles.
+ * Le statut doit etre a_reviser ou approuvee.
  */
 function buildUpdatedContent(card, edits) {
   let content = card.rawContent;
@@ -8970,41 +9153,49 @@ function h(tag, className, text) {
       this.poserScrollListe(this.scrollParOnglet[key] || 0);
     }
 
-    // -- Panneau filtres du module composants : chips
-    // multi-choix, compte affiche egal compte resultant par
-    // bascule, recherche en tete, actions metier en pied. Le
-    // tri des cartes est une famille a choix unique sans compte.
+    // -- Panneau filtres du module composants : listes en
+    // grille comme l'explorateur, compte affiche egal compte
+    // resultant du choix, recherche en tete. Export planche
+    // par la commande Obsidian, pas dans cet ecran.
     renderPanneauFiltres() {
       const filtrees = applyFilters(this.cards, this.filters).length;
+      // Listes deroulantes en grille, comme l'explorateur de
+      // lectures, demande Nicolas 1er janv. 2027 : toutes les
+      // familles visibles dans l'ecran, choix unique par
+      // famille, compte affiche egal compte resultant du choix.
       const familles = [{
         key: "tri",
         label: "Tri",
+        type: "liste",
+        sansVide: true,
         valeurs: TRIS.map((tri) => ({
           valeur: tri.value,
           label: tri.label,
           actif: this.filters.tri === tri.value,
         })),
-        onToggle: (key, valeur) => {
+        onChoix: (key, valeur) => {
           this.filters.tri = valeur;
           this.majPanneauEtListe();
         },
       }];
+      const videLabels = { statut: "Tous", set: "Tous", age: "Tous",
+        chantier: "Tous", questions: "Toutes", obligatoire: "Toutes",
+        persistant: "Toutes", departement: "Tous" };
       for (const famille of FAMILLES_FILTRES) {
-        const comptes = filterOptionCounts(this.cards, this.filters,
-          famille.key);
         familles.push({
           key: famille.key,
           label: famille.label,
+          type: "liste",
+          videLabel: videLabels[famille.key] || "Toutes",
           valeurs: filterOptions(this.cards, famille.key).map((valeur) => ({
             valeur,
             label: (famille.labels && famille.labels[valeur]) || valeur,
-            compte: comptes[valeur],
+            compte: applyFilters(this.cards, Object.assign({},
+              this.filters, { [famille.key]: [valeur] })).length,
             actif: (this.filters[famille.key] || []).includes(valeur),
           })),
-          onToggle: (key, valeur) => {
-            const tri = this.filters.tri;
-            this.filters = moteurFiltres.toggle(this.filters, key, valeur);
-            this.filters.tri = tri;
+          onChoix: (key, valeur) => {
+            this.filters[key] = valeur === "" ? [] : [valeur];
             this.majPanneauEtListe();
           },
         });
@@ -9032,8 +9223,6 @@ function h(tag, className, text) {
               this.panneauFiltres = false;
               this.reload(true);
             } },
-          { label: "Planche HTML", icone: "exporter",
-            onClick: () => this.env.intention("exporter", { chemins: this.filteredCards().map((c) => c.path) }) },
         ],
         onFermer: () => {
           this.panneauFiltres = false;
@@ -9631,6 +9820,18 @@ function h(tag, className, text) {
       if (b.statut !== undefined) copie.statut = b.statut;
       if (b.age !== undefined) copie.age = b.age;
       if (b.deblocage !== undefined) copie.deblocage = b.deblocage;
+      if (Object.keys(b).some((k) => k.indexOf("requis.") === 0) ||
+          b.age_requis !== undefined) {
+        const requis = {};
+        for (const chantier of CHANTIERS) {
+          if (b["requis." + chantier] !== undefined) {
+            requis[chantier] = b["requis." + chantier];
+          }
+        }
+        copie.deblocage = composerDeblocage(card,
+          Object.assign({}, requisChantiers(card), requis),
+          b.age_requis !== undefined ? b.age_requis : ageRequis(card));
+      }
       nombre("points_action");
       nombre("cout");
       nombre("ovales");
@@ -9642,9 +9843,12 @@ function h(tag, className, text) {
         const valeur = asArray(b.tag).map(asText).filter(Boolean);
         copie.tag = valeur.length === 1 ? valeur[0] : valeur;
       }
-      for (const field of ["persistant", "obligatoire", "badge_creux",
+      for (const field of ["persistant", "obligatoire",
           "deblocage_dans_boite"]) {
         if (b[field] !== undefined) copie[field] = Boolean(b[field]);
+      }
+      if (b.obligatoire !== undefined) {
+        copie.badge_creux = Boolean(b.obligatoire);
       }
       if (b.projet_chemin !== undefined) {
         copie.projet_chemin = String(b.projet_chemin).split(",")
@@ -10049,8 +10253,9 @@ function h(tag, className, text) {
       return input;
     }
 
-    champZone(field, valeur, rows) {
-      const input = h("textarea", "cm-textarea");
+    champZone(field, valeur, rows, classe) {
+      const input = h("textarea",
+        "cm-textarea" + (classe ? " " + classe : ""));
       const brouillon = this.brouillon[field];
       input.value = brouillon !== undefined ? brouillon : valeur || "";
       input.rows = rows || 4;
@@ -10132,6 +10337,69 @@ function h(tag, className, text) {
       return row;
     }
 
+    // Conception chantiers, Nicolas 1er janv. 2027 : un bouton
+    // par chantier, champ requis facultatif a cote. Bouton =
+    // chantier d'execution, requis rempli = niveau dans la
+    // boite de la face, vide = aucun niveau. Projet : le
+    // niveau requis reste une donnee, jamais dans sa boite,
+    // face projet sans deblocage comme l'oracle.
+    champChantiers(card) {
+      const courant = this.brouillon.choix_chantier !== undefined
+        ? asArray(this.brouillon.choix_chantier).map(asText)
+        : asArray(card.choix_chantier).map(asText);
+      this.brouillon.choix_chantier = courant;
+      const requis = requisChantiers(card);
+      const wrap = h("div", "cm-chantiers");
+      for (const chantier of CHANTIERS) {
+        const rangee = h("div", "cm-chantier-rangee");
+        const actif = courant.includes(chantier);
+        const bouton = h("button",
+          "cm-chantier-bouton" + (actif ? " cm-chantier-actif" : ""));
+        bouton.type = "button";
+        bouton.dataset.chantier = chantier;
+        bouton.setAttribute("aria-pressed", actif ? "true" : "false");
+        const pastille = h("span", "cm-chantier-pastille");
+        pastille.style.background =
+          (typeof Core !== "undefined" && Core.CHANTIER_COLORS &&
+            Core.CHANTIER_COLORS[chantier]) || "";
+        bouton.appendChild(pastille);
+        bouton.appendChild(h("span", "cm-chantier-nom", chantier));
+        bouton.addEventListener("click", () => {
+          const liste = asArray(this.brouillon.choix_chantier)
+            .map(asText);
+          const index = liste.indexOf(chantier);
+          if (index === -1) liste.push(chantier);
+          else liste.splice(index, 1);
+          liste.sort((a, b) =>
+            CHANTIERS.indexOf(a) - CHANTIERS.indexOf(b));
+          this.brouillon.choix_chantier = liste;
+          this.capturerBrouillon();
+          this.render();
+        });
+        rangee.appendChild(bouton);
+        const champ = h("input", "cm-input cm-chantier-requis");
+        champ.type = "number";
+        champ.inputMode = "numeric";
+        champ.min = "0";
+        champ.placeholder = "requis";
+        champ.dataset.field = "requis." + chantier;
+        champ.setAttribute("aria-label", chantier + " requis");
+        const brouillonRequis = this.brouillon["requis." + chantier];
+        champ.value = brouillonRequis !== undefined ? brouillonRequis
+          : requis[chantier] === undefined ? "" : String(requis[chantier]);
+        if (brouillonRequis === undefined) {
+          this.brouillon["requis." + chantier] = champ.value;
+        }
+        champ.addEventListener("input", () => {
+          this.brouillon["requis." + chantier] = champ.value;
+          this.majBrouillonFiche();
+        });
+        rangee.appendChild(champ);
+        wrap.appendChild(rangee);
+      }
+      return wrap;
+    }
+
     renderForm(card) {
       const form = h("form", "cm-form");
       form.addEventListener("submit", (event) => event.preventDefault());
@@ -10143,21 +10411,25 @@ function h(tag, className, text) {
       form.appendChild(this.fieldRow("Âge",
         this.champChips("age", ["1", "2", "3", "4"],
           card.age === "" || card.age == null ? "" : String(card.age), false)));
-      form.appendChild(this.fieldRow("Déblocage",
-        this.champTexte("deblocage", card.deblocage)));
+      if (this.brouillon.age_requis === undefined) {
+        const actuel = ageRequis(card);
+        this.brouillon.age_requis = actuel === null ? "" : String(actuel);
+      }
+      form.appendChild(this.fieldRow("Âge requis",
+        this.champTexte("age_requis", this.brouillon.age_requis,
+          "number")));
 
       if (compagnie) {
         form.appendChild(this.fieldRow("Points d'action",
           this.champTexte("points_action", card.points_action, "number")));
         if (card.forme !== "departement") {
-          form.appendChild(this.fieldRow("Chantier",
-            this.champChips("choix_chantier", CHANTIERS, card.choix_chantier, true)));
+          form.appendChild(this.fieldRow("Chantiers",
+            this.champChantiers(card)));
         }
         form.appendChild(this.fieldRow("Caractéristique",
           this.champChips("tag", CARACTERISTIQUES, caracteristiques(card), true)));
         form.appendChild(this.champBascule("persistant", "Persistant", card.persistant));
         form.appendChild(this.champBascule("obligatoire", "Obligatoire", card.obligatoire));
-        form.appendChild(this.champBascule("badge_creux", "Badge creux", card.badge_creux));
       }
       if (card.forme === "projet") {
         form.appendChild(this.fieldRow("Chemin de projet",
@@ -10209,7 +10481,8 @@ function h(tag, className, text) {
       }
 
       form.appendChild(this.fieldRow("Texte", this.champZone("texte", card.texte, 6)));
-      form.appendChild(this.fieldRow("Saveur", this.champZone("saveur", card.saveur, 3)));
+      form.appendChild(this.fieldRow("Saveur",
+        this.champZone("saveur", card.saveur, 7, "cm-textarea-saveur")));
 
       return form;
     }
@@ -10254,7 +10527,20 @@ function h(tag, className, text) {
         const actuel = card.age === "" || card.age == null ? "" : String(card.age);
         if (b.age !== actuel) edits.age = b.age;
       }
-      texte("deblocage", card.deblocage);
+      if (Object.keys(b).some((k) => k.indexOf("requis.") === 0) ||
+          b.age_requis !== undefined) {
+        const requis = {};
+        for (const chantier of CHANTIERS) {
+          requis[chantier] = b["requis." + chantier] !== undefined
+            ? b["requis." + chantier]
+            : requisChantiers(card)[chantier];
+        }
+        const compose = composerDeblocage(card, requis,
+          b.age_requis !== undefined ? b.age_requis : ageRequis(card));
+        if (compose !== String(card.deblocage || "").trim()) {
+          edits.deblocage = compose;
+        }
+      }
       nombre("points_action", card.points_action);
       liste("choix_chantier", card.choix_chantier);
       if (b.tag !== undefined) {
@@ -10265,7 +10551,9 @@ function h(tag, className, text) {
       }
       bascule("persistant", card.persistant);
       bascule("obligatoire", card.obligatoire);
-      bascule("badge_creux", card.badge_creux);
+      if (edits.obligatoire !== undefined) {
+        edits.badge_creux = edits.obligatoire;
+      }
       if (b.projet_chemin !== undefined) {
         const valeur = String(b.projet_chemin).split(",")
           .map((part) => part.trim()).filter(Boolean);
